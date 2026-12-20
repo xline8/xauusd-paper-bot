@@ -24,11 +24,12 @@ ROOT = Path(__file__).resolve().parent
 SERVER_TZ = ZoneInfo("Europe/Bucharest")
 COST_PRICE = 0.40
 # Paper portfolio the owner asked to watch: start at 10 USD, aim for
-# 10,000 USD, risking 1% of the current balance on every setup.
+# 10,000 USD, risking 20% of the current balance per setup,
+# as the owner chose on 2026-12-21.
 # One pip here means a 0.10 USD move in the gold price.
 START_EQUITY = 10.0
 TARGET_EQUITY = 10_000.0
-RISK_FRACTION = 0.01
+RISK_FRACTION = 0.20
 PIP_SIZE = 0.10
 
 
@@ -223,7 +224,7 @@ def summarize(outcomes: list[dict], day: str, pending: int = 0) -> str:
         lines.append(f"{pending} trade belum bisa dinilai karena data "
                      "harga sesudahnya belum lengkap.")
     lines.append(
-        "Saya risiko 1% dari saldo di tiap setup. 1R artinya untung "
+        "Saya risiko 20% dari saldo di tiap setup. 1R artinya untung "
         "atau rugi sebesar jarak entry ke stop loss, dan 1 pip "
         "artinya harga emas bergerak 0,10 dolar. Angka sudah "
         "dikurangi biaya perkiraan. Ini paper trade, bukan uang "

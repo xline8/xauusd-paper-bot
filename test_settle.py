@@ -112,12 +112,12 @@ def outcome(candidate, day, r, direction="LONG", entry=100.0,
 
 
 class PortfolioTest(unittest.TestCase):
-    def test_ten_dollars_risks_one_percent_per_trade(self):
-        # Win 1.46R then lose 1.04R: 10 -> 10.146 -> about 10.04.
+    def test_ten_dollars_risks_twenty_percent_per_trade(self):
+        # Win 1.46R then lose 1.04R at 20% risk: 10 -> 12.92 -> 10.23.
         outcomes = [outcome("a", "2026-12-21", 1.46, entry_time=1),
                     outcome("a", "2026-12-21", -1.04, entry_time=2)]
         equity, _ = portfolio(outcomes)
-        self.assertAlmostEqual(equity, 10 * 1.0146 * (1 - 0.0104),
+        self.assertAlmostEqual(equity, 10 * 1.292 * (1 - 0.208),
                                places=6)
 
 
