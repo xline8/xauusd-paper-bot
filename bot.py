@@ -20,6 +20,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from sizing import current_balance, lot_line
+
 ROOT = Path(__file__).resolve().parent
 SERVER_TZ = ZoneInfo("Europe/Bucharest")
 THRESHOLDS = {
@@ -138,7 +140,10 @@ def evaluate(hourly: list[dict], daily: list[dict]) -> dict:
     return record
 
 
-def format_message(record: dict) -> str:
+def format_message(record: dict,
+                   balance: float | None = None) -> str:
+    if balance is None:
+        balance = current_balance("H1")
     daily = record.get("daily_always")
     daily_text = ""
     if daily:
@@ -153,7 +158,9 @@ def format_message(record: dict) -> str:
             "sebagai pembanding)\n"
             f"Entry sekitar: {daily['entry']}\n"
             f"Stop loss: {daily['stop_loss']}\n"
-            f"Take profit: {daily['take_profit']}")
+            f"Take profit: {daily['take_profit']}\n"
+            + lot_line(balance, daily["entry"],
+                       daily["stop_loss"]))
     if record["status"] != "setup":
         return (f"XAU/USD {record.get('decision_day_server', '')}: "
                 "tidak ada setup dari aturan selektif hari ini. "
@@ -178,6 +185,9 @@ def format_message(record: dict) -> str:
         f"Zona entry: {record['entry_zone'][0]}–{record['entry_zone'][1]}\n"
         f"Stop loss: {record['stop_loss']}\n"
         f"Take profit: {record['take_profit']}\n"
+        + lot_line(balance,
+                   sum(record["entry_zone"]) / 2,
+                   record["stop_loss"]) + "\n"
         f"Risk:reward 1:{record['risk_reward']}\n"
         f"Berlaku sampai: {record['valid_until']}\n"
         f"Invalidasi: {record['invalidation']}\n"

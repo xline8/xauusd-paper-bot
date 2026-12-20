@@ -6,7 +6,10 @@ balance per setup, target 10,000 USD. None of them is proven to
 win; this is forward evidence collection, not financial advice.
 Results are settled at market close in R after a 0.40 price-unit
 cost assumption, stop loss counted first when one candle touches
-both stop and target.
+both stop and target. Setup messages and the close report also show
+the equivalent lot for the 20% risk (one gold lot is 100 ounces),
+which at a 10 USD balance sits below the usual 0.01 broker minimum;
+that is display only, the simulation allows any fraction.
 
 ## Versions
 

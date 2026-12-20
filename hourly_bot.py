@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 
 from bot import daily_atr_unit, fetch  # noqa: E402
 from cot_whale import fade_allows, load_or_refresh, whale_state  # noqa: E402
+from sizing import current_balance, lot_line  # noqa: E402
 from scripts.round2_common import TEXTBOOK  # noqa: E402
 from scripts.round2_meta import PRIMARIES  # noqa: E402
 from scripts.run_search import generate  # noqa: E402
@@ -91,7 +92,10 @@ def whale_record(setup, entry_reference: float, candle_time: int,
     }
 
 
-def format_whale_message(record: dict) -> str:
+def format_whale_message(record: dict,
+                         balance: float | None = None) -> str:
+    if balance is None:
+        balance = current_balance("Lawan Paus (H1)")
     stats = RECORD["whale_fade_donchian"]
     whale = ("ramai long dan masih menambah"
              if record["whale_direction"] == 1
@@ -114,6 +118,8 @@ def format_whale_message(record: dict) -> str:
         f"Entry sekitar: {record['entry_reference']:.2f}\n"
         f"Stop loss: {record['stop_loss']:.2f}\n"
         f"Take profit: {record['take_profit']:.2f}\n"
+        + lot_line(balance, record["entry_reference"],
+                   record["stop_loss"]) + "\n"
         "Risk:reward 1:1,5, berlaku sampai akhir hari server\n"
         "Portofolio versi Lawan Paus (H1) terpisah, mulai $10, "
         "risiko 20% saldo per setup. Ini pengumpulan bukti "
@@ -227,7 +233,10 @@ def main() -> int:
             f"Entry sekitar: {float(last['Close']):.2f}\n"
             f"Stop loss: {setup.stop_loss:.2f}\n"
             f"Take profit: {setup.take_profit:.2f}\n"
-            f"Risk:reward 1:1.5, berlaku sampai akhir hari server\n"
+            + lot_line(current_balance("H1"),
+                       float(last["Close"]),
+                       float(setup.stop_loss)) + "\n"
+            f"Risk:reward 1:1,5, berlaku sampai akhir hari server\n"
             "Catatan: strategi belum terbukti menang; pengumpulan "
             "bukti forward, bukan saran keuangan.")
     for message in whale_messages:

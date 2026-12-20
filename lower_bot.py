@@ -37,6 +37,7 @@ sys.path.insert(0, str(ROOT))
 
 from bot import daily_atr_unit, fetch  # noqa: E402
 from news_filter import load_calendar, news_record  # noqa: E402
+from sizing import current_balance, lot_line, version_of  # noqa: E402
 from scripts.round2_common import TEXTBOOK  # noqa: E402
 from scripts.run_search import generate  # noqa: E402
 from src.features.matrix import feature_matrix  # noqa: E402
@@ -209,7 +210,10 @@ def _id_number(value: float, digits: int) -> str:
     return f"{value:.{digits}f}".replace(".", ",")
 
 
-def format_message(record: dict) -> str:
+def format_message(record: dict,
+                   balance: float | None = None) -> str:
+    if balance is None:
+        balance = current_balance(version_of(record["candidate"]))
     label = TIMEFRAMES[record["timeframe"]]["label"]
     stats = RECORD[record["candidate"]]
     family = record["candidate"].rsplit("_", 1)[1]
@@ -268,6 +272,8 @@ def format_message(record: dict) -> str:
         f"Entry sekitar: {record['entry_reference']:.2f}\n"
         f"Stop loss: {record['stop_loss']:.2f}\n"
         f"Take profit: {record['take_profit']:.2f}\n"
+        + lot_line(balance, record["entry_reference"],
+                   record["stop_loss"]) + "\n"
         f"Risk:reward 1:{_id_number(risk_reward, 1)}, berlaku sampai "
         "akhir hari server\n"
         f"Portofolio versi {label} terpisah, mulai $10, risiko 20% "

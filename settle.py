@@ -19,6 +19,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from bot import fetch
+from sizing import (RISK_FRACTION, START_EQUITY, VERSIONS,
+                    equivalent_lot, format_lot, format_money,
+                    version_of)
 
 ROOT = Path(__file__).resolve().parent
 SERVER_TZ = ZoneInfo("Europe/Bucharest")
@@ -27,35 +30,12 @@ COST_PRICE = 0.40
 # 10,000 USD, risking 20% of the current balance per setup,
 # as the owner chose on 2026-12-21.
 # One pip here means a 0.10 USD move in the gold price.
-START_EQUITY = 10.0
 TARGET_EQUITY = 10_000.0
-RISK_FRACTION = 0.20
 PIP_SIZE = 0.10
 
 
 def _direction(text: str) -> int:
     return 1 if text == "LONG" else -1
-
-
-VERSIONS = ("H1", "M30", "M15", "M30-AI", "M15-AI",
-            "M15-AI + Berita", "Lawan Paus (H1)")
-
-
-def version_of(candidate: str) -> str:
-    """Each version keeps its own simulated portfolio."""
-    if candidate.startswith("m15_news_"):
-        return "M15-AI + Berita"
-    if candidate.startswith("whale_fade_"):
-        return "Lawan Paus (H1)"
-    if candidate.startswith("m15_ai_"):
-        return "M15-AI"
-    if candidate.startswith("m30_ai_"):
-        return "M30-AI"
-    if candidate.startswith("m15_"):
-        return "M15"
-    if candidate.startswith("m30_"):
-        return "M30"
-    return "H1"
 
 
 def normalize_trades(records: list[dict]) -> list[dict]:
@@ -182,6 +162,7 @@ def settle_trade(trade: dict, candles: list[dict],
         "server_day": trade["server_day"],
         "direction": "LONG" if direction == 1 else "SHORT",
         "entry": trade["entry"],
+        "stop_loss": trade["stop_loss"],
         "exit": exit_price,
         "exit_reason": exit_reason,
         "entry_time": trade["entry_time"],
@@ -216,9 +197,27 @@ def portfolio(outcomes: list[dict],
     return equity, start_of_day
 
 
-def _money(value: float) -> str:
-    return f"${value:,.2f}".replace(",", "X").replace(".", ",") \
-        .replace("X", ".")
+_money = format_money
+
+
+def _today_lots(mine: list[dict], day: str) -> list[float]:
+    """Equivalent lot of each of the day's trades, in entry order.
+
+    Each trade is sized from the balance just before it settled,
+    the same balance its 20% risk was taken from.
+    """
+    lots = []
+    equity = START_EQUITY
+    ordered = sorted(mine, key=lambda o: (
+        o["server_day"], o.get("entry_time", 0), o["candidate"]))
+    for outcome in ordered:
+        if outcome["server_day"] == day \
+                and outcome.get("stop_loss") is not None:
+            distance = abs(outcome["entry"] - outcome["stop_loss"])
+            if distance > 0:
+                lots.append(equivalent_lot(equity, distance))
+        equity *= 1 + RISK_FRACTION * outcome["r"]
+    return lots
 
 
 def _counts(outcomes: list[dict]) -> str:
@@ -250,9 +249,16 @@ def summarize(outcomes: list[dict], day: str, pending: int = 0) -> str:
         change = equity - start_of_day
         sign = "+" if change >= 0 else "-"
         today_pips = sum(pips(o) for o in today)
+        lots = _today_lots(mine, day)
+        lot_text = ""
+        if lots:
+            low, high = format_lot(min(lots)), format_lot(max(lots))
+            shown = low if low == high else f"{low}-{high}"
+            lot_text = f" Lot setara hari ini: {shown} lot."
         lines.append(
             f"Versi {version}: hari ini {_counts(today)}, "
-            f"{today_pips:+.0f} pips hari ini. Portofolio saya "
+            f"{today_pips:+.0f} pips hari ini.{lot_text} "
+            f"Portofolio saya "
             f"{_money(start_of_day)} menjadi {_money(equity)} "
             f"({sign}{_money(abs(change))}). "
             f"Total sejak mulai: {_counts(mine)}.")
