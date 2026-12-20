@@ -141,6 +141,8 @@ class SummarizeTest(unittest.TestCase):
                     direction="SHORT", exit_price=110.0, entry_time=2),
             outcome("m15_donchian", "2026-12-21", -1.04,
                     exit_price=90.0, entry_time=3),
+            outcome("m15_ai_donchian", "2026-12-21", 1.46,
+                    exit_price=115.0, entry_time=4),
         ]
         text = summarize(outcomes, "2026-12-21", pending=1)
         self.assertIn("Versi H1", text)
@@ -153,6 +155,11 @@ class SummarizeTest(unittest.TestCase):
         self.assertIn("$7,92", text)
         self.assertIn("Versi M30", text)
         self.assertIn("$10,00", text)
+        # AI versions keep separate balances: M15-AI 10 -> 12.92,
+        # M30-AI has no trades and stays at 10.
+        self.assertIn("Versi M15-AI", text)
+        self.assertIn("$12,92", text)
+        self.assertIn("Versi M30-AI", text)
         self.assertIn("1 trade belum bisa dinilai", text)
 
 

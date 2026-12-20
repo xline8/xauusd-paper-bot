@@ -37,11 +37,15 @@ def _direction(text: str) -> int:
     return 1 if text == "LONG" else -1
 
 
-VERSIONS = ("H1", "M30", "M15")
+VERSIONS = ("H1", "M30", "M15", "M30-AI", "M15-AI")
 
 
 def version_of(candidate: str) -> str:
     """Each timeframe version keeps its own simulated portfolio."""
+    if candidate.startswith("m15_ai_"):
+        return "M15-AI"
+    if candidate.startswith("m30_ai_"):
+        return "M30-AI"
     if candidate.startswith("m15_"):
         return "M15"
     if candidate.startswith("m30_"):

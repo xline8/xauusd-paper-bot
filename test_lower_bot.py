@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from lower_bot import check_timeframe, format_message, m30_due
+from lower_bot import ai_record, check_timeframe, format_message, m30_due
 
 SERVER = ZoneInfo("Europe/Bucharest")
 
@@ -61,6 +61,23 @@ class LowerBotTest(unittest.TestCase):
         self.assertIn("versi M15, eksperimental", text)
         self.assertIn("menang 44,8% dari 3580 trade", text)
         self.assertIn("-0,037R", text)
+
+    def test_ai_record_and_message(self):
+        raw = {"candidate": "m15_donchian", "timeframe": "15m",
+               "direction": "LONG", "entry_reference": 100.0,
+               "stop_loss": 90.0, "take_profit": 115.0,
+               "decision_candle_time": 123,
+               "evaluated_at": "2026-12-21T10:02:00+00:00"}
+        record = ai_record(raw, 0.623)
+        self.assertEqual(record["candidate"], "m15_ai_donchian")
+        self.assertEqual(record["timeframe"], "15m_ai")
+        self.assertEqual(record["model_probability"], 0.623)
+        self.assertEqual(record["entry_reference"], 100.0)
+        text = format_message(record)
+        self.assertIn("versi M15-AI, eksperimental", text)
+        self.assertIn("62%", text)
+        self.assertIn("tidak tahu apakah take profit akan kena", text)
+        self.assertIn("607 trade", text)
 
 
 if __name__ == "__main__":
