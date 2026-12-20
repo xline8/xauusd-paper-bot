@@ -1,0 +1,122 @@
+import unittest
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from settle import normalize_trades, settle_trade, summarize
+
+SERVER = ZoneInfo("Europe/Bucharest")
+
+
+def ts(day, hour):
+    return int(datetime.fromisoformat(f"{day}T{hour:02d}:00")
+               .replace(tzinfo=SERVER).timestamp())
+
+
+def candle(day, hour, high, low, close):
+    return {"time": ts(day, hour), "open": close, "high": high,
+            "low": low, "close": close, "volume": 1}
+
+
+def trade(direction=1, entry=100.0, sl=90.0, tp=115.0):
+    return {"key": "x:2026-12-21", "candidate": "x",
+            "direction": direction, "entry": entry, "stop_loss": sl,
+            "take_profit": tp, "entry_time": ts("2026-12-21", 15),
+            "server_day": "2026-12-21"}
+
+
+AFTER_CLOSE = ts("2026-12-21", 23) + 300
+
+
+class SettleTradeTest(unittest.TestCase):
+    def test_long_take_profit(self):
+        out = settle_trade(trade(), [candle("2026-12-21", 16, 116, 99, 110)],
+                           AFTER_CLOSE)
+        self.assertEqual(out["exit_reason"], "take_profit")
+        self.assertAlmostEqual(out["r"], 1.5 - 0.4 / 10)
+
+    def test_short_stop_loss(self):
+        out = settle_trade(
+            trade(direction=-1, sl=110.0, tp=85.0),
+            [candle("2026-12-21", 16, 111, 99, 105)], AFTER_CLOSE)
+        self.assertEqual(out["exit_reason"], "stop_loss")
+        self.assertAlmostEqual(out["r"], -1.0 - 0.4 / 10)
+
+    def test_both_hit_same_candle_counts_stop_first(self):
+        out = settle_trade(trade(), [candle("2026-12-21", 16, 120, 80, 100)],
+                           AFTER_CLOSE)
+        self.assertEqual(out["exit_reason"], "stop_loss")
+
+    def test_no_hit_exits_at_day_close(self):
+        candles = [candle("2026-12-21", h, 105, 95, 102)
+                   for h in range(15, 23)]
+        out = settle_trade(trade(), candles, AFTER_CLOSE)
+        self.assertEqual(out["exit_reason"], "market_close")
+        self.assertAlmostEqual(out["r"], 0.2 - 0.4 / 10)
+
+    def test_not_settled_before_market_close(self):
+        out = settle_trade(trade(), [candle("2026-12-21", 16, 116, 99, 110)],
+                           ts("2026-12-21", 20))
+        self.assertIsNone(out)
+
+    def test_incomplete_candles_stay_pending(self):
+        out = settle_trade(trade(), [candle("2026-12-21", 16, 105, 95, 102)],
+                           AFTER_CLOSE)
+        self.assertIsNone(out)
+
+
+class NormalizeTest(unittest.TestCase):
+    def test_daily_and_hourly_records_dedupe(self):
+        daily = {
+            "status": "setup", "direction": "SHORT",
+            "rules_fired": ["gap_fade_short"],
+            "decision_day_server": "2026-12-21",
+            "decision_candle": {"time": ts("2026-12-21", 14)},
+            "entry_zone": [99.0, 101.0], "stop_loss": 110.0,
+            "take_profit": 85.0,
+            "daily_always": {"candidate": "daily_always_reversion",
+                             "direction": "LONG", "entry": 100.0,
+                             "stop_loss": 90.0, "take_profit": 115.0},
+        }
+        hourly = {"candidate": "meta_pooled", "direction": "LONG",
+                  "entry_reference": 100.0, "stop_loss": 90.0,
+                  "take_profit": 115.0,
+                  "evaluated_at": "2026-12-21T18:07:00+00:00"}
+        trades = normalize_trades([daily, daily, hourly])
+        self.assertEqual([t["candidate"] for t in trades],
+                         ["gap_fade_short", "daily_always_reversion",
+                          "meta_pooled"])
+        self.assertEqual(trades[0]["entry"], 100.0)
+        self.assertEqual(trades[0]["direction"], -1)
+
+    def test_record_evaluated_after_its_day_is_not_a_trade(self):
+        # A backdated test evaluation must not enter the statistics:
+        # nobody could have taken that trade.
+        record = {
+            "status": "no_setup", "rules_fired": [],
+            "decision_day_server": "2026-12-18",
+            "decision_candle": {"time": ts("2026-12-18", 14)},
+            "evaluated_at": "2026-12-20T21:36:32+00:00",
+            "daily_always": {"candidate": "daily_always_reversion",
+                             "direction": "SHORT", "entry": 3655.97,
+                             "stop_loss": 3706.64,
+                             "take_profit": 3579.96},
+        }
+        self.assertEqual(normalize_trades([record]), [])
+
+
+class SummarizeTest(unittest.TestCase):
+    def test_counts_wins_and_losses(self):
+        outcomes = [
+            {"candidate": "a", "server_day": "2026-12-21", "r": 1.46},
+            {"candidate": "a", "server_day": "2026-12-21", "r": -1.04},
+            {"candidate": "b", "server_day": "2026-12-18", "r": 0.5},
+        ]
+        text = summarize(outcomes, "2026-12-21", pending=1)
+        self.assertIn("menang 1 (50%), kalah 1", text)
+        self.assertIn("Total sejak mulai: 3 trade, menang 2 (67%), "
+                      "kalah 1", text)
+        self.assertIn("1 trade belum bisa dinilai", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
