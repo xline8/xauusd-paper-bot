@@ -37,11 +37,16 @@ def _direction(text: str) -> int:
     return 1 if text == "LONG" else -1
 
 
-VERSIONS = ("H1", "M30", "M15", "M30-AI", "M15-AI")
+VERSIONS = ("H1", "M30", "M15", "M30-AI", "M15-AI",
+            "M15-AI + Berita", "Lawan Paus (H1)")
 
 
 def version_of(candidate: str) -> str:
-    """Each timeframe version keeps its own simulated portfolio."""
+    """Each version keeps its own simulated portfolio."""
+    if candidate.startswith("m15_news_"):
+        return "M15-AI + Berita"
+    if candidate.startswith("whale_fade_"):
+        return "Lawan Paus (H1)"
     if candidate.startswith("m15_ai_"):
         return "M15-AI"
     if candidate.startswith("m30_ai_"):
@@ -116,7 +121,8 @@ def normalize_trades(records: list[dict]) -> list[dict]:
 
 
 def settle_trade(trade: dict, candles: list[dict],
-                 now_ts: int) -> dict | None:
+                 now_ts: int, events: dict | None = None,
+                 ) -> dict | None:
     """Outcome of one trade, or None while it cannot be judged yet."""
     day_end = int(datetime.fromisoformat(trade["server_day"] + "T23:00")
                   .replace(tzinfo=SERVER_TZ).timestamp())
@@ -129,9 +135,22 @@ def settle_trade(trade: dict, candles: list[dict],
     if not relevant:
         return None
 
+    # News-filter version only: an open position is closed at the
+    # last candle close before a high-impact event window starts.
+    news_cutoff = None
+    if events and trade["candidate"].startswith("m15_news_"):
+        from news_filter import event_window
+        for event in events.get("events", []):
+            window = event_window(event)
+            if window and trade["entry_time"] < window[0] < day_end:
+                news_cutoff = window[0]
+                break
+    judged = [c for c in relevant
+              if news_cutoff is None or c["time"] < news_cutoff]
+
     direction = trade["direction"]
     exit_price = exit_reason = None
-    for candle in relevant:
+    for candle in judged:
         hit_stop = (candle["low"] <= trade["stop_loss"] if direction == 1
                     else candle["high"] >= trade["stop_loss"])
         hit_target = (candle["high"] >= trade["take_profit"]
@@ -143,6 +162,9 @@ def settle_trade(trade: dict, candles: list[dict],
         if hit_target:
             exit_price, exit_reason = trade["take_profit"], "take_profit"
             break
+    if exit_price is None and news_cutoff is not None and judged:
+        exit_price = judged[-1]["close"]
+        exit_reason = "news_event_exit"
     if exit_price is None:
         covers_close = relevant[-1]["time"] >= day_end - 3600
         stale = now_ts > day_end + 3 * 86400
@@ -272,7 +294,10 @@ def main() -> int:
         # 15m candles judge every version, so a stop or target touched
         # inside the entry hour is timed as closely as the data allows.
         candles = fetch("15", 1000)
-        new = [settle_trade(t, candles, int(now.timestamp()))
+        from news_filter import load_calendar
+        calendar = load_calendar()
+        new = [settle_trade(t, candles, int(now.timestamp()),
+                            events=calendar)
                for t in open_trades]
         new = [o for o in new if o]
         if new:

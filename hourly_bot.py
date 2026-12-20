@@ -23,6 +23,7 @@ sys.path.insert(0, str(RESEARCH))
 sys.path.insert(0, str(ROOT))
 
 from bot import daily_atr_unit, fetch  # noqa: E402
+from cot_whale import fade_allows, load_or_refresh, whale_state  # noqa: E402
 from scripts.round2_common import TEXTBOOK  # noqa: E402
 from scripts.round2_meta import PRIMARIES  # noqa: E402
 from scripts.run_search import generate  # noqa: E402
@@ -38,6 +39,10 @@ RECORD = {
                        "n_trades": 332},
     "meta_macd": {"win_rate_pct": 47.4, "expectancy_r": -0.006,
                   "n_trades": 365},
+    # Fade-the-whale donchian, backtest 2014-2023, unproven and
+    # unstable between periods.
+    "whale_fade_donchian": {"win_rate_pct": 46.7,
+                            "expectancy_r": 0.047, "n_trades": 492},
 }
 # family -> (candidate name, probability threshold as backtested)
 FAMILY_CANDIDATES = {
@@ -66,6 +71,53 @@ def build_bars(hourly: list[dict]) -> pd.DataFrame:
     bars["atr_14"] = tr.ewm(alpha=1 / 14, adjust=False).mean()
     bars["atr_pct"] = bars["atr_14"] / bars["Close"]
     return bars
+
+
+def whale_record(setup, entry_reference: float, candle_time: int,
+                 evaluated_at: str, state: dict) -> dict:
+    return {
+        "evaluated_at": evaluated_at,
+        "candidate": "whale_fade_donchian",
+        "timeframe": "whale",
+        "direction": "LONG" if setup.direction == 1 else "SHORT",
+        "entry_reference": entry_reference,
+        "stop_loss": round(float(setup.stop_loss), 2),
+        "take_profit": round(float(setup.take_profit), 2),
+        "decision_candle_time": candle_time,
+        "cot_report_date": state["report_date"],
+        "cot_net": state["net"],
+        "cot_change_4w": state["change_4w"],
+        "whale_direction": state["whale_direction"],
+    }
+
+
+def format_whale_message(record: dict) -> str:
+    stats = RECORD["whale_fade_donchian"]
+    whale = ("ramai long dan masih menambah"
+             if record["whale_direction"] == 1
+             else "ramai short dan masih menambah")
+    net = f"{record['cot_net']:,}".replace(",", ".")
+    change = f"{record['cot_change_4w']:+,}".replace(",", ".")
+    return (
+        f"SETUP XAU/USD {record['direction']} (paper, versi Lawan "
+        "Paus (H1), eksperimental)\n"
+        "Kandidat: whale_fade_donchian\n"
+        f"Pausnya: fund besar {whale} menurut laporan posisi "
+        f"{record['cot_report_date']} (net {net}, "
+        f"berubah {change} dalam 4 minggu). "
+        "Versi ini justru mengambil arah berlawanan saat posisi "
+        "paus terlalu ramai.\n"
+        f"Historis: menang {stats['win_rate_pct']}% dari "
+        f"{stats['n_trades']} trade backtest 2014-2023, rata-rata "
+        f"+{stats['expectancy_r']}R per trade, tapi hasilnya tidak "
+        "stabil antarperiode dan belum terbukti menang.\n"
+        f"Entry sekitar: {record['entry_reference']:.2f}\n"
+        f"Stop loss: {record['stop_loss']:.2f}\n"
+        f"Take profit: {record['take_profit']:.2f}\n"
+        "Risk:reward 1:1,5, berlaku sampai akhir hari server\n"
+        "Portofolio versi Lawan Paus (H1) terpisah, mulai $10, "
+        "risiko 20% saldo per setup. Ini pengumpulan bukti "
+        "forward, bukan saran keuangan.")
 
 
 def main() -> int:
@@ -101,11 +153,14 @@ def main() -> int:
     cols = feature_set_columns("base")
 
     setups_found = []
+    donchian_setups = []
     for family in PRIMARIES:
         setups = generate(family, bars, atr_unit, None, TEXTBOOK[family])
         for setup in setups:
             if setup.decision_idx != last_idx:
                 continue
+            if family == "donchian":
+                donchian_setups.append(setup)
             if family in FAMILY_CANDIDATES:
                 candidate, threshold = FAMILY_CANDIDATES[family]
                 with open(ROOT / f"model_{family}.pkl", "rb") as handle:
@@ -125,7 +180,25 @@ def main() -> int:
             if prob >= 0.50:
                 setups_found.append(("meta_pooled", setup, prob))
 
-    if not setups_found:
+    whale_messages = []
+    if donchian_setups:
+        server_day = now.astimezone(SERVER_TZ).date()
+        state = whale_state(load_or_refresh(), server_day)
+        if state is not None:
+            for setup in donchian_setups:
+                direction = "LONG" if setup.direction == 1 \
+                    else "SHORT"
+                if not fade_allows(direction,
+                                   state["whale_direction"]):
+                    continue
+                record = whale_record(
+                    setup, float(last["Close"]), int(last["time"]),
+                    now.isoformat(), state)
+                with open(ROOT / "setups.jsonl", "a") as handle:
+                    handle.write(json.dumps(record) + "\n")
+                whale_messages.append(format_whale_message(record))
+
+    if not setups_found and not whale_messages:
         print("NO_SETUP")
         return 0
 
@@ -157,6 +230,8 @@ def main() -> int:
             f"Risk:reward 1:1.5, berlaku sampai akhir hari server\n"
             "Catatan: strategi belum terbukti menang; pengumpulan "
             "bukti forward, bukan saran keuangan.")
+    for message in whale_messages:
+        print(message)
     return 0
 
 

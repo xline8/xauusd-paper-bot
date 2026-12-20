@@ -36,6 +36,7 @@ sys.path.insert(0, str(RESEARCH))
 sys.path.insert(0, str(ROOT))
 
 from bot import daily_atr_unit, fetch  # noqa: E402
+from news_filter import load_calendar, news_record  # noqa: E402
 from scripts.round2_common import TEXTBOOK  # noqa: E402
 from scripts.run_search import generate  # noqa: E402
 from src.features.matrix import feature_matrix  # noqa: E402
@@ -46,6 +47,7 @@ TIMEFRAMES = {
     "15m": {"seconds": 900, "fetch_tf": "15", "label": "M15"},
     "30m": {"seconds": 1800, "fetch_tf": "30", "label": "M30"},
     "15m_ai": {"label": "M15-AI"},
+    "15m_news": {"label": "M15-AI + Berita"},
     "30m_ai": {"label": "M30-AI"},
 }
 # Same fixed thresholds as the H1 meta candidates, chosen in advance.
@@ -77,6 +79,14 @@ RECORD = {
                          "n_trades": 277},
     "m30_ai_macd": {"win_rate_pct": 48.0, "expectancy_r": -0.001,
                     "n_trades": 273},
+    # News-filter clone of M15-AI: no separate backtest, the twin's
+    # numbers are shown until live evidence separates them.
+    "m15_news_donchian": {"win_rate_pct": 49.8, "expectancy_r": 0.070,
+                          "n_trades": 607},
+    "m15_news_bollinger": {"win_rate_pct": 42.7,
+                           "expectancy_r": -0.199, "n_trades": 218},
+    "m15_news_macd": {"win_rate_pct": 46.2, "expectancy_r": 0.002,
+                      "n_trades": 416},
 }
 
 
@@ -134,7 +144,9 @@ def ai_record(raw: dict, probability: float) -> dict:
 
 def check_timeframe(timeframe: str, candles: list[dict],
                     daily: list[dict], now_ts: int,
-                    state: dict) -> tuple[list[dict], int | None]:
+                    state: dict,
+                    calendar: dict | None = None,
+                    ) -> tuple[list[dict], int | None]:
     """Setups on the latest closed candle, and that candle's time.
 
     Returns no checked candle when the latest closed candle is stale
@@ -182,7 +194,14 @@ def check_timeframe(timeframe: str, candles: list[dict],
             probability = ai_probability(
                 timeframe, family, bars, atr_unit, daily, last_idx)
             if probability >= AI_THRESHOLDS[family]:
-                found.append(ai_record(record, probability))
+                ai = ai_record(record, probability)
+                found.append(ai)
+                if timeframe == "15m":
+                    news = news_record(
+                        ai, calendar or load_calendar(),
+                        int(last["time"]) + seconds)
+                    if news is not None:
+                        found.append(news)
     return found, int(last["time"])
 
 
@@ -195,7 +214,35 @@ def format_message(record: dict) -> str:
     stats = RECORD[record["candidate"]]
     family = record["candidate"].rsplit("_", 1)[1]
     risk_reward = TEXTBOOK[family]["tp_atr"] / TEXTBOOK[family]["sl_atr"]
-    if "model_probability" in record:
+    if record.get("news_filter") == "passed":
+        probability = record["model_probability"]
+        history = (
+            "Setup ini lolos saringan berita: entry tidak berada "
+            "di jendela pengumuman besar Amerika, dan posisi versi "
+            "ini ditutup sebelum pengumuman besar berikutnya.\n"
+            f"Analisis AI: peluang {probability:.0%} trade seperti "
+            "ini untung, dinilai dari pola setup serupa di masa "
+            "lalu. AI tidak tahu apakah take profit akan kena.\n"
+            f"Historis kembarannya tanpa saringan berita: menang "
+            f"{_id_number(stats['win_rate_pct'], 1)}% dari "
+            f"{stats['n_trades']} trade uji historis 2014-2023, "
+            f"rata-rata {_id_number(stats['expectancy_r'], 3)}R per "
+            "trade. Saringan berita sendiri belum terbukti "
+            "membantu, ini yang sedang diuji.\n")
+        if record.get("next_event_name"):
+            when = datetime.fromisoformat(
+                record["next_event_time_utc"]) \
+                .astimezone(ZoneInfo("Asia/Jakarta"))
+            history += (
+                f"Pengumuman besar berikutnya: "
+                f"{record['next_event_name']}, "
+                f"{when:%d %b %H:%M} WIB.\n")
+        if record.get("calendar_stale"):
+            history += (
+                "Catatan: kalender berita hampir habis masa "
+                "berlakunya, saringan ini mungkin melewatkan "
+                "pengumuman yang belum tercatat.\n")
+    elif "model_probability" in record:
         probability = record["model_probability"]
         history = (
             f"Analisis AI: peluang {probability:.0%} trade seperti "
