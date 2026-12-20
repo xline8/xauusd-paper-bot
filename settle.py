@@ -23,6 +23,13 @@ from bot import fetch
 ROOT = Path(__file__).resolve().parent
 SERVER_TZ = ZoneInfo("Europe/Bucharest")
 COST_PRICE = 0.40
+# Paper portfolio the owner asked to watch: start at 10 USD, aim for
+# 10,000 USD, risking 1% of the current balance on every setup.
+# One pip here means a 0.10 USD move in the gold price.
+START_EQUITY = 10.0
+TARGET_EQUITY = 10_000.0
+RISK_FRACTION = 0.01
+PIP_SIZE = 0.10
 
 
 def _direction(text: str) -> int:
@@ -135,10 +142,41 @@ def settle_trade(trade: dict, candles: list[dict],
         "entry": trade["entry"],
         "exit": exit_price,
         "exit_reason": exit_reason,
+        "entry_time": trade["entry_time"],
         "r": round(result_r, 4),
         "settled_at": datetime.fromtimestamp(
             now_ts, timezone.utc).isoformat(),
     }
+
+
+def pips(outcome: dict) -> float:
+    direction = 1 if outcome["direction"] == "LONG" else -1
+    return direction * (outcome["exit"] - outcome["entry"]) / PIP_SIZE
+
+
+def portfolio(outcomes: list[dict],
+              before_day: str | None = None) -> tuple[float, float]:
+    """Balance after compounding every trade, and at a day's start.
+
+    Each trade risks RISK_FRACTION of the balance at that moment, so
+    a result of r adds r times that risk amount. Trades settle in
+    entry order. With before_day, also returns the balance at the
+    start of that day.
+    """
+    equity = START_EQUITY
+    start_of_day = START_EQUITY
+    ordered = sorted(outcomes, key=lambda o: (
+        o["server_day"], o.get("entry_time", 0), o["candidate"]))
+    for outcome in ordered:
+        equity *= 1 + RISK_FRACTION * outcome["r"]
+        if before_day and outcome["server_day"] < before_day:
+            start_of_day = equity
+    return equity, start_of_day
+
+
+def _money(value: float) -> str:
+    return f"${value:,.2f}".replace(",", "X").replace(".", ",") \
+        .replace("X", ".")
 
 
 def _counts(outcomes: list[dict]) -> str:
@@ -162,20 +200,34 @@ def _by_candidate(outcomes: list[dict]) -> list[str]:
 
 def summarize(outcomes: list[dict], day: str, pending: int = 0) -> str:
     today = [o for o in outcomes if o["server_day"] == day]
+    equity, start_of_day = portfolio(outcomes, before_day=day)
+    today_pips = sum(pips(o) for o in today)
     lines = [
         f"Statistik paper XAU/USD, market close {day}",
-        f"Hari ini: {_counts(today)}",
+        f"Hari ini: {_counts(today)}, "
+        f"total {today_pips:+.0f} pips hari ini",
     ]
     lines += _by_candidate(today)
     lines.append(f"Total sejak mulai: {_counts(outcomes)}")
     lines += _by_candidate(outcomes)
+    change = equity - start_of_day
+    multiple = f"{TARGET_EQUITY / equity:,.0f}".replace(",", ".")
+    sign = "+" if change >= 0 else "-"
+    lines.append(
+        f"Portofolio saya (simulasi, mulai {_money(START_EQUITY)}, "
+        f"target {_money(TARGET_EQUITY)}): hari ini "
+        f"{_money(start_of_day)} menjadi {_money(equity)} "
+        f"({sign}{_money(abs(change))}). Masih perlu tumbuh "
+        f"{multiple} kali lagi untuk sampai target.")
     if pending:
         lines.append(f"{pending} trade belum bisa dinilai karena data "
                      "harga sesudahnya belum lengkap.")
     lines.append(
-        "1R artinya untung atau rugi sebesar jarak entry ke stop loss. "
-        "Angka sudah dikurangi biaya perkiraan. Ini paper trade, "
-        "bukan uang sungguhan.")
+        "Saya risiko 1% dari saldo di tiap setup. 1R artinya untung "
+        "atau rugi sebesar jarak entry ke stop loss, dan 1 pip "
+        "artinya harga emas bergerak 0,10 dolar. Angka sudah "
+        "dikurangi biaya perkiraan. Ini paper trade, bukan uang "
+        "sungguhan.")
     return "\n".join(lines)
 
 

@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from settle import normalize_trades, settle_trade, summarize
+from settle import normalize_trades, portfolio, settle_trade, summarize
 
 SERVER = ZoneInfo("Europe/Bucharest")
 
@@ -104,18 +104,41 @@ class NormalizeTest(unittest.TestCase):
         self.assertEqual(normalize_trades([record]), [])
 
 
+def outcome(candidate, day, r, direction="LONG", entry=100.0,
+            exit_price=110.0, entry_time=0):
+    return {"candidate": candidate, "server_day": day, "r": r,
+            "direction": direction, "entry": entry, "exit": exit_price,
+            "entry_time": entry_time}
+
+
+class PortfolioTest(unittest.TestCase):
+    def test_ten_dollars_risks_one_percent_per_trade(self):
+        # Win 1.46R then lose 1.04R: 10 -> 10.146 -> about 10.04.
+        outcomes = [outcome("a", "2026-12-21", 1.46, entry_time=1),
+                    outcome("a", "2026-12-21", -1.04, entry_time=2)]
+        equity, _ = portfolio(outcomes)
+        self.assertAlmostEqual(equity, 10 * 1.0146 * (1 - 0.0104),
+                               places=6)
+
+
 class SummarizeTest(unittest.TestCase):
     def test_counts_wins_and_losses(self):
         outcomes = [
-            {"candidate": "a", "server_day": "2026-12-21", "r": 1.46},
-            {"candidate": "a", "server_day": "2026-12-21", "r": -1.04},
-            {"candidate": "b", "server_day": "2026-12-18", "r": 0.5},
+            outcome("a", "2026-12-21", 1.46, exit_price=115.0,
+                    entry_time=1),
+            outcome("a", "2026-12-21", -1.04, direction="SHORT",
+                    exit_price=110.0, entry_time=2),
+            outcome("b", "2026-12-18", 0.5, exit_price=105.0),
         ]
         text = summarize(outcomes, "2026-12-21", pending=1)
         self.assertIn("menang 1 (50%), kalah 1", text)
         self.assertIn("Total sejak mulai: 3 trade, menang 2 (67%), "
                       "kalah 1", text)
         self.assertIn("1 trade belum bisa dinilai", text)
+        # Pips today: long +15.0 price = +150 pips, short -10.0 = -100.
+        self.assertIn("total +50 pips hari ini", text)
+        self.assertIn("Portofolio saya", text)
+        self.assertIn("$10,00", text)
 
 
 if __name__ == "__main__":
