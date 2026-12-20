@@ -103,6 +103,17 @@ class NormalizeTest(unittest.TestCase):
         }
         self.assertEqual(normalize_trades([record]), [])
 
+    def test_m15_setups_in_same_hour_are_separate_trades(self):
+        base = {"candidate": "m15_donchian", "timeframe": "15m",
+                "direction": "LONG", "entry_reference": 100.0,
+                "stop_loss": 90.0, "take_profit": 115.0,
+                "evaluated_at": "2026-12-21T10:17:00+00:00"}
+        first = dict(base, decision_candle_time=ts("2026-12-21", 12))
+        second = dict(base, decision_candle_time=ts("2026-12-21", 12)
+                      + 900)
+        trades = normalize_trades([first, second, first])
+        self.assertEqual(len(trades), 2)
+
 
 def outcome(candidate, day, r, direction="LONG", entry=100.0,
             exit_price=110.0, entry_time=0):
@@ -122,23 +133,27 @@ class PortfolioTest(unittest.TestCase):
 
 
 class SummarizeTest(unittest.TestCase):
-    def test_counts_wins_and_losses(self):
+    def test_counts_wins_and_losses_per_version(self):
         outcomes = [
-            outcome("a", "2026-12-21", 1.46, exit_price=115.0,
-                    entry_time=1),
-            outcome("a", "2026-12-21", -1.04, direction="SHORT",
-                    exit_price=110.0, entry_time=2),
-            outcome("b", "2026-12-18", 0.5, exit_price=105.0),
+            outcome("meta_pooled", "2026-12-21", 1.46,
+                    exit_price=115.0, entry_time=1),
+            outcome("meta_pooled", "2026-12-21", -1.04,
+                    direction="SHORT", exit_price=110.0, entry_time=2),
+            outcome("m15_donchian", "2026-12-21", -1.04,
+                    exit_price=90.0, entry_time=3),
         ]
         text = summarize(outcomes, "2026-12-21", pending=1)
+        self.assertIn("Versi H1", text)
         self.assertIn("menang 1 (50%), kalah 1", text)
-        self.assertIn("Total sejak mulai: 3 trade, menang 2 (67%), "
-                      "kalah 1", text)
-        self.assertIn("1 trade belum bisa dinilai", text)
-        # Pips today: long +15.0 price = +150 pips, short -10.0 = -100.
-        self.assertIn("total +50 pips hari ini", text)
-        self.assertIn("Portofolio saya", text)
+        # H1 pips today: long +15.0 price = +150, short -10.0 = -100.
+        self.assertIn("+50 pips hari ini", text)
+        # H1 balance: 10 -> 12.92 -> 10.23. M15: 10 -> 7.92.
+        # M30 has no trades and stays at 10.
+        self.assertIn("Versi M15", text)
+        self.assertIn("$7,92", text)
+        self.assertIn("Versi M30", text)
         self.assertIn("$10,00", text)
+        self.assertIn("1 trade belum bisa dinilai", text)
 
 
 if __name__ == "__main__":

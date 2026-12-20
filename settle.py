@@ -37,6 +37,18 @@ def _direction(text: str) -> int:
     return 1 if text == "LONG" else -1
 
 
+VERSIONS = ("H1", "M30", "M15")
+
+
+def version_of(candidate: str) -> str:
+    """Each timeframe version keeps its own simulated portfolio."""
+    if candidate.startswith("m15_"):
+        return "M15"
+    if candidate.startswith("m30_"):
+        return "M30"
+    return "H1"
+
+
 def normalize_trades(records: list[dict]) -> list[dict]:
     """Turn the bots' setup records into one trade per candidate."""
     trades, seen = [], set()
@@ -47,11 +59,13 @@ def normalize_trades(records: list[dict]) -> list[dict]:
             trades.append(trade)
 
     for record in records:
-        if "candidate" in record:  # hourly bot record
+        if "candidate" in record:  # hourly or lower-timeframe record
             evaluated = datetime.fromisoformat(record["evaluated_at"])
             entry_time = int(evaluated.timestamp())
+            candle_time = record.get("decision_candle_time",
+                                     entry_time // 3600 * 3600)
             add({
-                "key": f"{record['candidate']}:{entry_time // 3600}",
+                "key": f"{record['candidate']}:{candle_time}",
                 "candidate": record["candidate"],
                 "direction": _direction(record["direction"]),
                 "entry": float(record["entry_reference"]),
@@ -104,7 +118,7 @@ def settle_trade(trade: dict, candles: list[dict],
                   .replace(tzinfo=SERVER_TZ).timestamp())
     if now_ts < day_end:
         return None
-    start = trade["entry_time"] // 3600 * 3600
+    start = trade["entry_time"] // 900 * 900
     relevant = sorted(
         (c for c in candles if start <= c["time"] < day_end),
         key=lambda c: c["time"])
@@ -138,6 +152,7 @@ def settle_trade(trade: dict, candles: list[dict],
     return {
         "key": trade["key"],
         "candidate": trade["candidate"],
+        "version": version_of(trade["candidate"]),
         "server_day": trade["server_day"],
         "direction": "LONG" if direction == 1 else "SHORT",
         "entry": trade["entry"],
@@ -200,35 +215,33 @@ def _by_candidate(outcomes: list[dict]) -> list[str]:
 
 
 def summarize(outcomes: list[dict], day: str, pending: int = 0) -> str:
-    today = [o for o in outcomes if o["server_day"] == day]
-    equity, start_of_day = portfolio(outcomes, before_day=day)
-    today_pips = sum(pips(o) for o in today)
-    lines = [
-        f"Statistik paper XAU/USD, market close {day}",
-        f"Hari ini: {_counts(today)}, "
-        f"total {today_pips:+.0f} pips hari ini",
-    ]
-    lines += _by_candidate(today)
-    lines.append(f"Total sejak mulai: {_counts(outcomes)}")
-    lines += _by_candidate(outcomes)
-    change = equity - start_of_day
-    multiple = f"{TARGET_EQUITY / equity:,.0f}".replace(",", ".")
-    sign = "+" if change >= 0 else "-"
-    lines.append(
-        f"Portofolio saya (simulasi, mulai {_money(START_EQUITY)}, "
-        f"target {_money(TARGET_EQUITY)}): hari ini "
-        f"{_money(start_of_day)} menjadi {_money(equity)} "
-        f"({sign}{_money(abs(change))}). Masih perlu tumbuh "
-        f"{multiple} kali lagi untuk sampai target.")
+    lines = [f"Statistik paper XAU/USD, market close {day}"]
+    for version in VERSIONS:
+        mine = [o for o in outcomes
+                if version_of(o["candidate"]) == version]
+        today = [o for o in mine if o["server_day"] == day]
+        equity, start_of_day = portfolio(mine, before_day=day)
+        change = equity - start_of_day
+        sign = "+" if change >= 0 else "-"
+        today_pips = sum(pips(o) for o in today)
+        lines.append(
+            f"Versi {version}: hari ini {_counts(today)}, "
+            f"{today_pips:+.0f} pips hari ini. Portofolio saya "
+            f"{_money(start_of_day)} menjadi {_money(equity)} "
+            f"({sign}{_money(abs(change))}). "
+            f"Total sejak mulai: {_counts(mine)}.")
+        lines += _by_candidate(today)
     if pending:
         lines.append(f"{pending} trade belum bisa dinilai karena data "
                      "harga sesudahnya belum lengkap.")
     lines.append(
-        "Saya risiko 20% dari saldo di tiap setup. 1R artinya untung "
-        "atau rugi sebesar jarak entry ke stop loss, dan 1 pip "
-        "artinya harga emas bergerak 0,10 dolar. Angka sudah "
-        "dikurangi biaya perkiraan. Ini paper trade, bukan uang "
-        "sungguhan.")
+        f"Tiap versi portofolio simulasi sendiri, mulai "
+        f"{_money(START_EQUITY)} menuju target "
+        f"{_money(TARGET_EQUITY)}, risiko 20% dari saldo di tiap "
+        "setup. 1R artinya untung atau rugi sebesar jarak entry ke "
+        "stop loss, dan 1 pip artinya harga emas bergerak 0,10 "
+        "dolar. Angka sudah dikurangi biaya perkiraan. Ini paper "
+        "trade, bukan uang sungguhan.")
     return "\n".join(lines)
 
 
@@ -252,7 +265,9 @@ def main() -> int:
     open_trades = [t for t in trades if t["key"] not in settled_keys]
 
     if open_trades:
-        candles = fetch("60", 500)
+        # 15m candles judge every version, so a stop or target touched
+        # inside the entry hour is timed as closely as the data allows.
+        candles = fetch("15", 1000)
         new = [settle_trade(t, candles, int(now.timestamp()))
                for t in open_trades]
         new = [o for o in new if o]

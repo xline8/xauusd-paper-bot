@@ -1,0 +1,67 @@
+import unittest
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from lower_bot import check_timeframe, format_message, m30_due
+
+SERVER = ZoneInfo("Europe/Bucharest")
+
+
+def ts(day, hour, minute=0):
+    return int(datetime.fromisoformat(f"{day}T{hour:02d}:{minute:02d}")
+               .replace(tzinfo=SERVER).timestamp())
+
+
+def flat_candles(end_time, count=300, step=900):
+    return [{"time": end_time - step * (count - i), "open": 100.0,
+             "high": 100.5, "low": 99.5, "close": 100.0, "volume": 1}
+            for i in range(count)]
+
+
+DAILY = [{"time": ts("2026-12-18", 1) - 86400 * i, "open": 100.0,
+          "high": 110.0, "low": 90.0, "close": 100.0, "volume": 1}
+         for i in range(30, 0, -1)]
+
+
+class LowerBotTest(unittest.TestCase):
+    def test_m30_only_checked_after_30m_close(self):
+        self.assertTrue(m30_due(2))
+        self.assertFalse(m30_due(17))
+        self.assertTrue(m30_due(32))
+        self.assertFalse(m30_due(47))
+
+    def test_stale_candles_record_nothing(self):
+        # Market closed: last candle ended Friday, now is Monday.
+        candles = flat_candles(ts("2026-12-18", 23))
+        found, checked = check_timeframe(
+            "15m", candles, DAILY, ts("2026-12-21", 1, 2), state={})
+        self.assertEqual(found, [])
+        self.assertIsNone(checked)
+
+    def test_fresh_flat_market_no_setup_but_candle_checked(self):
+        candles = flat_candles(ts("2026-12-21", 12))
+        found, checked = check_timeframe(
+            "15m", candles, DAILY, ts("2026-12-21", 12, 2), state={})
+        self.assertEqual(found, [])
+        self.assertEqual(checked, ts("2026-12-21", 12) - 900)
+
+    def test_same_candle_not_checked_twice(self):
+        candles = flat_candles(ts("2026-12-21", 12))
+        state = {"15m": ts("2026-12-21", 12) - 900}
+        found, checked = check_timeframe(
+            "15m", candles, DAILY, ts("2026-12-21", 12, 2), state=state)
+        self.assertEqual(found, [])
+        self.assertIsNone(checked)
+
+    def test_message_labels_experimental_and_negative_history(self):
+        record = {"candidate": "m15_donchian", "timeframe": "15m",
+                  "direction": "LONG", "entry_reference": 100.0,
+                  "stop_loss": 90.0, "take_profit": 115.0}
+        text = format_message(record)
+        self.assertIn("versi M15, eksperimental", text)
+        self.assertIn("menang 44,8% dari 3580 trade", text)
+        self.assertIn("-0,037R", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

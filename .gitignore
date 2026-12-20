@@ -4,3 +4,4 @@ __pycache__/
 setups.jsonl
 outcomes.jsonl
 hourly_state.json
+lower_state.json
