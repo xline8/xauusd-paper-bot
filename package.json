@@ -1,0 +1,8 @@
+{
+  "name": "xauusd-bot",
+  "private": true,
+  "dependencies": {
+    "@mathieuc/tradingview": "^3.5.0",
+    "https-proxy-agent": "^7.0.0"
+  }
+}
