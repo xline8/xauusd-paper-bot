@@ -9,13 +9,15 @@ on that timeframe's own history scores above a fixed threshold, the
 same meta-labeling recipe as the H1 bot. The raw setup is always
 recorded, so raw against AI stays a clean comparison.
 
-Historical numbers below come from a backtest of exactly these rules
-on 2014-2023 confirmation data with the research engine, textbook
-parameters, no tuning; the AI numbers are walk-forward, each model
-trained only on setups before the block it judged. Raw families all
-lost money there and the AI filter only helped some of them, so
-these versions are experimental evidence collectors, not proven
-setups. Each version keeps its own simulated portfolio.
+Stop loss is a fixed 52.5 pips (5.25 price units) for every
+version since the realistic-broker conversion on 2026-12-21; take
+profit keeps each family's risk:reward. Raw historical numbers
+below are the fixed-stop backtest on 2014-2023 confirmation data
+with 0.30 costs. AI and news candidates have no fixed-stop
+backtest yet, so their messages say so. All raw families lost
+money in that backtest; these versions are experimental evidence
+collectors, not proven setups. Each version keeps its own
+simulated portfolio under real broker lot rules.
 """
 
 from __future__ import annotations
@@ -37,7 +39,8 @@ sys.path.insert(0, str(ROOT))
 
 from bot import daily_atr_unit, fetch  # noqa: E402
 from news_filter import load_calendar, news_record  # noqa: E402
-from sizing import current_balance, lot_line, version_of  # noqa: E402
+from sizing import (current_balance, fixed_levels, is_dead,  # noqa: E402
+                    lot_line, version_of)
 from scripts.round2_common import TEXTBOOK  # noqa: E402
 from scripts.run_search import generate  # noqa: E402
 from src.features.matrix import feature_matrix  # noqa: E402
@@ -53,42 +56,26 @@ TIMEFRAMES = {
 }
 # Same fixed thresholds as the H1 meta candidates, chosen in advance.
 AI_THRESHOLDS = {"donchian": 0.50, "bollinger": 0.55, "macd": 0.50}
-# Backtest 2014-2023, textbook parameters, costs included.
+# Fixed 52.5 pip stop backtest 2014-2023, costs 0.30 included.
+# Raw families only; AI and news candidates are not backtested
+# under this stop yet and carry no historical expectancy.
 RECORD = {
-    "m15_donchian": {"win_rate_pct": 44.8, "expectancy_r": -0.037,
-                     "n_trades": 3580},
-    "m15_bollinger": {"win_rate_pct": 49.0, "expectancy_r": -0.042,
-                      "n_trades": 3539},
-    "m15_macd": {"win_rate_pct": 44.9, "expectancy_r": -0.054,
-                 "n_trades": 3158},
-    "m30_donchian": {"win_rate_pct": 44.9, "expectancy_r": -0.033,
-                     "n_trades": 3062},
-    "m30_bollinger": {"win_rate_pct": 47.9, "expectancy_r": -0.048,
-                      "n_trades": 3053},
-    "m30_macd": {"win_rate_pct": 44.3, "expectancy_r": -0.059,
-                 "n_trades": 2530},
-    # Walk-forward 2014-2023 after the AI filter, same backtest.
-    "m15_ai_donchian": {"win_rate_pct": 49.8, "expectancy_r": 0.070,
-                        "n_trades": 607},
-    "m15_ai_bollinger": {"win_rate_pct": 42.7, "expectancy_r": -0.199,
-                         "n_trades": 218},
-    "m15_ai_macd": {"win_rate_pct": 46.2, "expectancy_r": 0.002,
-                    "n_trades": 416},
-    "m30_ai_donchian": {"win_rate_pct": 47.3, "expectancy_r": 0.010,
-                        "n_trades": 655},
-    "m30_ai_bollinger": {"win_rate_pct": 50.9, "expectancy_r": -0.046,
-                         "n_trades": 277},
-    "m30_ai_macd": {"win_rate_pct": 48.0, "expectancy_r": -0.001,
-                    "n_trades": 273},
-    # News-filter clone of M15-AI: no separate backtest, the twin's
-    # numbers are shown until live evidence separates them.
-    "m15_news_donchian": {"win_rate_pct": 49.8, "expectancy_r": 0.070,
-                          "n_trades": 607},
-    "m15_news_bollinger": {"win_rate_pct": 42.7,
-                           "expectancy_r": -0.199, "n_trades": 218},
-    "m15_news_macd": {"win_rate_pct": 46.2, "expectancy_r": 0.002,
-                      "n_trades": 416},
+    "m15_donchian": {"win_rate_pct": 41.7, "expectancy_r": -0.060,
+                     "n_trades": 5253},
+    "m15_bollinger": {"win_rate_pct": 50.0, "expectancy_r": -0.052,
+                      "n_trades": 5297},
+    "m15_macd": {"win_rate_pct": 41.8, "expectancy_r": -0.061,
+                 "n_trades": 4610},
+    "m30_donchian": {"win_rate_pct": 41.7, "expectancy_r": -0.067,
+                     "n_trades": 3930},
+    "m30_bollinger": {"win_rate_pct": 49.3, "expectancy_r": -0.055,
+                      "n_trades": 3784},
+    "m30_macd": {"win_rate_pct": 41.4, "expectancy_r": -0.080,
+                 "n_trades": 3238},
 }
+FIXED_SL_NOTE = ("SL tetap 52,5 pips, belum ada backtest untuk "
+                 "jarak ini pada kandidat ini, angka historis "
+                 "lama tidak berlaku")
 
 
 def m30_due(minute: int) -> bool:
@@ -179,14 +166,16 @@ def check_timeframe(timeframe: str, candles: list[dict],
         for setup in setups:
             if setup.decision_idx != last_idx:
                 continue
+            stop_loss, take_profit = fixed_levels(
+                float(last["close"]), setup.direction, family)
             record = {
                 "candidate": f"m{timeframe[:-1]}_{family}",
                 "timeframe": timeframe,
                 "direction": "LONG" if setup.direction == 1
                              else "SHORT",
                 "entry_reference": float(last["close"]),
-                "stop_loss": round(float(setup.stop_loss), 2),
-                "take_profit": round(float(setup.take_profit), 2),
+                "stop_loss": stop_loss,
+                "take_profit": take_profit,
                 "decision_candle_time": int(last["time"]),
                 "evaluated_at": datetime.fromtimestamp(
                     now_ts, timezone.utc).isoformat(),
@@ -215,7 +204,7 @@ def format_message(record: dict,
     if balance is None:
         balance = current_balance(version_of(record["candidate"]))
     label = TIMEFRAMES[record["timeframe"]]["label"]
-    stats = RECORD[record["candidate"]]
+    stats = RECORD.get(record["candidate"])
     family = record["candidate"].rsplit("_", 1)[1]
     risk_reward = TEXTBOOK[family]["tp_atr"] / TEXTBOOK[family]["sl_atr"]
     if record.get("news_filter") == "passed":
@@ -227,12 +216,8 @@ def format_message(record: dict,
             f"Analisis AI: peluang {probability:.0%} trade seperti "
             "ini untung, dinilai dari pola setup serupa di masa "
             "lalu. AI tidak tahu apakah take profit akan kena.\n"
-            f"Historis kembarannya tanpa saringan berita: menang "
-            f"{_id_number(stats['win_rate_pct'], 1)}% dari "
-            f"{stats['n_trades']} trade uji historis 2014-2023, "
-            f"rata-rata {_id_number(stats['expectancy_r'], 3)}R per "
-            "trade. Saringan berita sendiri belum terbukti "
-            "membantu, ini yang sedang diuji.\n")
+            f"{FIXED_SL_NOTE}. Saringan berita sendiri belum "
+            "terbukti membantu, ini yang sedang diuji.\n")
         if record.get("next_event_name"):
             when = datetime.fromisoformat(
                 record["next_event_time_utc"]) \
@@ -252,16 +237,12 @@ def format_message(record: dict,
             f"Analisis AI: peluang {probability:.0%} trade seperti "
             "ini untung, dinilai dari pola setup serupa di masa "
             "lalu. AI tidak tahu apakah take profit akan kena.\n"
-            f"Historis sesudah saringan AI: menang "
-            f"{_id_number(stats['win_rate_pct'], 1)}% dari "
-            f"{stats['n_trades']} trade uji historis 2014-2023, "
-            f"rata-rata {_id_number(stats['expectancy_r'], 3)}R per "
-            "trade (belum terbukti menang di live)\n")
+            f"{FIXED_SL_NOTE}\n")
     else:
         history = (
-            f"Keyakinan historis: menang "
-            f"{_id_number(stats['win_rate_pct'], 1)}% dari "
-            f"{stats['n_trades']} trade backtest 2014-2023, "
+            f"SL tetap 52,5 pips. Keyakinan historis dengan SL "
+            f"ini: menang {_id_number(stats['win_rate_pct'], 1)}% "
+            f"dari {stats['n_trades']} trade backtest 2014-2023, "
             f"rata-rata {_id_number(stats['expectancy_r'], 3)}R per "
             "trade (negatif, belum terbukti menang)\n")
     return (
@@ -273,12 +254,13 @@ def format_message(record: dict,
         f"Stop loss: {record['stop_loss']:.2f}\n"
         f"Take profit: {record['take_profit']:.2f}\n"
         + lot_line(balance, record["entry_reference"],
-                   record["stop_loss"]) + "\n"
+                   record["stop_loss"],
+                   1 if record["direction"] == "LONG" else -1) + "\n"
         f"Risk:reward 1:{_id_number(risk_reward, 1)}, berlaku sampai "
         "akhir hari server\n"
-        f"Portofolio versi {label} terpisah, mulai $10, risiko 20% "
-        "saldo per setup. Ini pengumpulan bukti forward, bukan saran "
-        "keuangan.")
+        f"Portofolio versi {label} terpisah, mulai $10, aturan "
+        "broker realistis lot minimum 0,01. Ini pengumpulan bukti "
+        "forward, bukan saran keuangan.")
 
 
 def main() -> int:
@@ -300,6 +282,8 @@ def main() -> int:
         if checked is not None:
             state[timeframe] = checked
         for record in found:
+            if is_dead(version_of(record["candidate"])):
+                continue
             with open(ROOT / "setups.jsonl", "a") as handle:
                 handle.write(json.dumps(record) + "\n")
             messages.append(format_message(record))

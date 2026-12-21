@@ -32,26 +32,40 @@ class SettleTradeTest(unittest.TestCase):
         out = settle_trade(trade(), [candle("2026-12-21", 16, 116, 99, 110)],
                            AFTER_CLOSE)
         self.assertEqual(out["exit_reason"], "take_profit")
-        self.assertAlmostEqual(out["r"], 1.5 - 0.4 / 10)
+        self.assertAlmostEqual(out["r"], 1.5 - 0.3 / 10)
+        self.assertEqual(out["lot"], 0.01)
+        self.assertAlmostEqual(out["pnl_usd"], 14.70)
+        self.assertAlmostEqual(out["balance_after"], 24.70)
 
-    def test_short_stop_loss(self):
+    def test_short_stop_out_before_stop_loss(self):
+        # $10 balance at 0.01 lot: equity is gone $9.70 adverse,
+        # before the $10 stop loss distance.
         out = settle_trade(
             trade(direction=-1, sl=110.0, tp=85.0),
             [candle("2026-12-21", 16, 111, 99, 105)], AFTER_CLOSE)
+        self.assertEqual(out["exit_reason"], "stop_out")
+        self.assertAlmostEqual(out["exit"], 109.7)
+        self.assertAlmostEqual(out["pnl_usd"], -10.0)
+        self.assertAlmostEqual(out["balance_after"], 0.0)
+
+    def test_stop_loss_when_balance_covers_it(self):
+        out = settle_trade(
+            trade(direction=-1, sl=105.25, tp=92.125),
+            [candle("2026-12-21", 16, 106, 99, 105)], AFTER_CLOSE)
         self.assertEqual(out["exit_reason"], "stop_loss")
-        self.assertAlmostEqual(out["r"], -1.0 - 0.4 / 10)
+        self.assertAlmostEqual(out["pnl_usd"], -5.55)
 
     def test_both_hit_same_candle_counts_stop_first(self):
         out = settle_trade(trade(), [candle("2026-12-21", 16, 120, 80, 100)],
                            AFTER_CLOSE)
-        self.assertEqual(out["exit_reason"], "stop_loss")
+        self.assertEqual(out["exit_reason"], "stop_out")
 
     def test_no_hit_exits_at_day_close(self):
         candles = [candle("2026-12-21", h, 105, 95, 102)
                    for h in range(15, 23)]
         out = settle_trade(trade(), candles, AFTER_CLOSE)
         self.assertEqual(out["exit_reason"], "market_close")
-        self.assertAlmostEqual(out["r"], 0.2 - 0.4 / 10)
+        self.assertAlmostEqual(out["r"], 0.2 - 0.3 / 10)
 
     def test_not_settled_before_market_close(self):
         out = settle_trade(trade(), [candle("2026-12-21", 16, 116, 99, 110)],

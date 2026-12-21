@@ -29,27 +29,28 @@ def candle(high, low, offset=0):
 
 
 def test_long_take_profit():
-    assert detect_hit(trade(1), [candle(3680.0, 3590.0)]) == ("TP", False)
+    assert detect_hit(trade(1), [candle(3680.0, 3595.0)]) == ("TP", False)
 
 
-def test_long_stop_loss():
-    assert detect_hit(trade(1), [candle(3610.0, 3540.0)]) == ("SL", False)
+def test_long_stop_out_before_stop_loss():
+    # Wide $50 stop at $10 balance: stop-out $9.70 adverse first.
+    assert detect_hit(trade(1), [candle(3610.0, 3540.0)]) == ("SO", False)
 
 
 def test_short_take_profit():
-    assert detect_hit(trade(-1), [candle(3610.0, 3520.0)]) == ("TP", False)
+    assert detect_hit(trade(-1), [candle(3605.0, 3520.0)]) == ("TP", False)
 
 
-def test_short_stop_loss():
-    assert detect_hit(trade(-1), [candle(3660.0, 3590.0)]) == ("SL", False)
+def test_short_stop_out_before_stop_loss():
+    assert detect_hit(trade(-1), [candle(3660.0, 3590.0)]) == ("SO", False)
 
 
 def test_both_touch_counts_as_stop_loss():
-    assert detect_hit(trade(1), [candle(3680.0, 3540.0)]) == ("SL", True)
+    assert detect_hit(trade(1), [candle(3680.0, 3540.0)]) == ("SO", True)
 
 
 def test_no_touch_is_silent():
-    assert detect_hit(trade(1), [candle(3650.0, 3560.0)]) is None
+    assert detect_hit(trade(1), [candle(3650.0, 3595.0)]) is None
 
 
 def write_setup(path, evaluated_at="2026-12-21T06:32:27+00:00"):
@@ -95,4 +96,4 @@ def test_message_numbers_use_decimal_commas():
     assert "versi M15" in text
     assert "+750 pips" in text
     assert "1,49R" in text
-    assert "$2,98" in text
+    assert "+$74,70" in text

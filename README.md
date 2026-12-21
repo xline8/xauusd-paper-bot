@@ -1,22 +1,60 @@
 # XAU/USD paper bot
 
 Paper trading only. Seven versions run side by side, each with its
-own simulated portfolio starting at 10 USD, risking 20% of the
-balance per setup, target 10,000 USD. None of them is proven to
-win; this is forward evidence collection, not financial advice.
+own simulated portfolio starting at 10 USD, target 10,000 USD.
+None of them is proven to win; this is forward evidence
+collection, not financial advice.
+
+Since 2026-12-21 all seven versions use realistic Exness Standard
+broker rules, at the owner's choice:
+
+- Lot: target risk stays 20% of the version balance, but the
+  actual lot is the equivalent lot rounded down to 0.01 steps
+  with a 0.01 minimum (one gold lot is 100 ounces). At a 10 USD
+  balance every setup therefore takes 0.01 lot and the real risk
+  is far above 20%.
+- Stop loss: fixed 52.5 pips (1 pip = 0.10 price units, so 5.25)
+  for every version. Take profit keeps each family's
+  risk:reward: donchian, macd, daily, whale, and news-on-M15-AI
+  families 1:1.5 (7.875, 78.75 pips), bollinger 1:1 (5.25).
+  At 10 USD and 0.01 lot the stop loss risks 5.25 USD, 52.5% of
+  the balance, and is reached before stop-out.
+- Stop-out: a position is force-closed when the floating loss
+  plus costs reaches the version balance (Exness stop-out 0%).
+  Whichever of take profit, stop loss, stop-out, news pre-event
+  exit, or market close comes first decides; a candle touching
+  both an adverse and a favorable level counts as adverse.
+- Costs: spread 0.20 (observed by the owner) plus slippage 0.05
+  per side, 0.30 price units per round trip.
+- Dead versions: at balance zero a version stops recording new
+  setups and its messages stop. It is never reset silently; the
+  close report shows balance $0 and status habis.
+- Multiple simultaneous setups in one version each use the
+  balance before that trade in settlement order. That is a
+  simplification: a real account would share one equity pool
+  across open positions.
+- The m15_macd setup recorded earlier on 2026-12-21 keeps its
+  recorded ATR-based levels for settlement and hit notification;
+  history is not rewritten. The fixed stop applies to setups
+  recorded after the conversion. No version had settled trades
+  at conversion time, so every portfolio cleanly starts realistic
+  from 10 USD. Honest expectation: 10 USD versions will likely
+  die quickly, because one stop loss costs over half the balance
+  and the minimum lot cannot shrink.
+- Historical numbers in setup messages are the fixed-stop
+  backtest (2014-2023, costs 0.30) for raw families only. AI,
+  news, whale, and daily candidates have no fixed-stop backtest
+  yet and their messages say the old ATR-stop numbers do not
+  apply.
+
 Stale candles never become setups: on a market holiday the daily
 check reports the market as closed instead of reusing an earlier
 day's decision candle, and the hourly check stays silent when its
 newest closed candle is over an hour old, matching the M15/M30
-guard. Results are settled at market close in R after a 0.40 price-unit
-cost assumption, stop loss counted first when one candle touches
-both stop and target. Setup messages and the close report also show
-the equivalent lot for the 20% risk (one gold lot is 100 ounces),
-which at a 10 USD balance sits below the usual 0.01 broker minimum;
-that is display only, the simulation allows any fraction. When a
-setup's take profit or stop loss is touched during the day, the
-15-minute check also sends one early notice per setup; the market
-close report stays the official result.
+guard. When a setup's take profit, stop loss, or stop-out level
+is touched during the day, the 15-minute check sends one early
+notice per setup; the market close report stays the official
+result, with lot used, dollar profit, and balance per version.
 
 ## Versions
 
@@ -48,11 +86,10 @@ close report stays the official result.
   means only longs; otherwise no trade. A report is usable only
   when its release date (report date plus three days) is strictly
   before the setup's server date, and reports older than ten days
-  are stale: no trade, never a guessed direction. Historical
-  backtest 2014-2023: +0.047R per trade, 492 trades, win rate
-  46.7%, unstable between periods, unproven. Judging: forward
-  expectancy against that +0.047R, no verdict before 100 forward
-  trades.
+  are stale: no trade, never a guessed direction. The old
+  ATR-stop backtest (+0.047R, 492 trades) does not apply under
+  the fixed stop and is not shown in messages. Judging: forward
+  expectancy, no verdict before 100 forward trades.
 
 ## Files
 
@@ -61,8 +98,10 @@ close report stays the official result.
 - lower_bot.py: M15/M30 raw, AI, and news-filter versions.
 - news_filter.py and events.json: event windows and calendar.
 - cot_whale.py and cot_cache.json: COT fetch, cache, whale state.
-- hit_check.py: early TP/SL touch notices for today's setups,
+- hit_check.py: early TP/SL/stop-out touch notices for today's setups,
   once each, tracked in hits_notified.json.
+- sizing.py: realistic lot, stop-out level, fixed levels,
+  version balances.
 - settle.py: market-close settlement and the seven-portfolio
   report.
 - setups.jsonl and outcomes.jsonl: recorded setups and results,

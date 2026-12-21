@@ -1,12 +1,14 @@
 """Settle paper trades at market close and print win/loss statistics.
 
 Reads every setup the bots recorded in setups.jsonl, works out how
-each paper trade would have ended (take profit, stop loss, or the
+each paper trade would have ended (take profit, stop loss,
+stop-out when the floating loss eats the version balance, or the
 23:00 broker-server close, whichever came first), and appends the
-result to outcomes.jsonl. A candle that touches both stop loss and
-take profit counts as a stop loss, matching the backtest engine.
-Results are in R (1R = entry-to-stop distance) after the same cost
-assumption as the backtest: 0.40 price units per round trip.
+result to outcomes.jsonl. A candle that touches both an adverse
+and a favorable level counts as the adverse one. Lot size follows
+real broker rules (minimum 0.01, step 0.01); costs are spread 0.20
+plus slippage 0.05 per side, 0.30 price units per round trip.
+Dollar profit and balance are primary; R is kept for comparison.
 """
 
 from __future__ import annotations
@@ -19,13 +21,12 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from bot import fetch
-from sizing import (RISK_FRACTION, START_EQUITY, VERSIONS,
-                    equivalent_lot, format_lot, format_money,
-                    version_of)
+from sizing import (COST_PRICE, RISK_FRACTION, START_EQUITY,
+                    VERSIONS, actual_lot, format_lot, format_money,
+                    stop_out_price, version_of)
 
 ROOT = Path(__file__).resolve().parent
 SERVER_TZ = ZoneInfo("Europe/Bucharest")
-COST_PRICE = 0.40
 # Paper portfolio the owner asked to watch: start at 10 USD, aim for
 # 10,000 USD, risking 20% of the current balance per setup,
 # as the owner chose on 2026-12-21.
@@ -102,8 +103,13 @@ def normalize_trades(records: list[dict]) -> list[dict]:
 
 def settle_trade(trade: dict, candles: list[dict],
                  now_ts: int, events: dict | None = None,
+                 balance: float = START_EQUITY,
                  ) -> dict | None:
-    """Outcome of one trade, or None while it cannot be judged yet."""
+    """Outcome of one trade, or None while it cannot be judged yet.
+
+    Balance is the version balance before this trade in settlement
+    order; it sets the broker lot and the stop-out level.
+    """
     day_end = int(datetime.fromisoformat(trade["server_day"] + "T23:00")
                   .replace(tzinfo=SERVER_TZ).timestamp())
     if now_ts < day_end:
@@ -129,15 +135,25 @@ def settle_trade(trade: dict, candles: list[dict],
               if news_cutoff is None or c["time"] < news_cutoff]
 
     direction = trade["direction"]
+    risk = abs(trade["entry"] - trade["stop_loss"])
+    lot = actual_lot(balance, risk)
+    so_price = stop_out_price(balance, lot, trade["entry"], direction) \
+        if lot > 0 else None
+    # The nearer adverse level is hit first on the way through.
+    if so_price is not None and abs(so_price - trade["entry"]) < risk:
+        adverse_price, adverse_reason = so_price, "stop_out"
+    else:
+        adverse_price, adverse_reason = trade["stop_loss"], "stop_loss"
     exit_price = exit_reason = None
     for candle in judged:
-        hit_stop = (candle["low"] <= trade["stop_loss"] if direction == 1
-                    else candle["high"] >= trade["stop_loss"])
+        hit_adverse = (candle["low"] <= adverse_price
+                       if direction == 1
+                       else candle["high"] >= adverse_price)
         hit_target = (candle["high"] >= trade["take_profit"]
                       if direction == 1
                       else candle["low"] <= trade["take_profit"])
-        if hit_stop:
-            exit_price, exit_reason = trade["stop_loss"], "stop_loss"
+        if hit_adverse:
+            exit_price, exit_reason = adverse_price, adverse_reason
             break
         if hit_target:
             exit_price, exit_reason = trade["take_profit"], "take_profit"
@@ -152,9 +168,13 @@ def settle_trade(trade: dict, candles: list[dict],
             return None
         exit_price, exit_reason = relevant[-1]["close"], "market_close"
 
-    risk = abs(trade["entry"] - trade["stop_loss"])
     result_r = direction * (exit_price - trade["entry"]) / risk \
         - COST_PRICE / risk
+    pnl = direction * (exit_price - trade["entry"]) * lot * 100 \
+        - COST_PRICE * lot * 100
+    if lot == 0:
+        exit_reason = "version_dead"
+        pnl = 0.0
     return {
         "key": trade["key"],
         "candidate": trade["candidate"],
@@ -163,9 +183,13 @@ def settle_trade(trade: dict, candles: list[dict],
         "direction": "LONG" if direction == 1 else "SHORT",
         "entry": trade["entry"],
         "stop_loss": trade["stop_loss"],
-        "exit": exit_price,
+        "exit": round(exit_price, 3),
         "exit_reason": exit_reason,
         "entry_time": trade["entry_time"],
+        "lot": lot,
+        "stop_out_price": round(so_price, 3) if so_price else None,
+        "pnl_usd": round(pnl, 2),
+        "balance_after": round(max(0.0, balance + pnl), 2),
         "r": round(result_r, 4),
         "settled_at": datetime.fromtimestamp(
             now_ts, timezone.utc).isoformat(),
@@ -177,21 +201,26 @@ def pips(outcome: dict) -> float:
     return direction * (outcome["exit"] - outcome["entry"]) / PIP_SIZE
 
 
+def _pnl(outcome: dict, equity_before: float) -> float:
+    if outcome.get("pnl_usd") is not None:
+        return float(outcome["pnl_usd"])
+    return RISK_FRACTION * equity_before * outcome["r"]
+
+
 def portfolio(outcomes: list[dict],
               before_day: str | None = None) -> tuple[float, float]:
-    """Balance after compounding every trade, and at a day's start.
+    """Balance after every trade, and at a day's start.
 
-    Each trade risks RISK_FRACTION of the balance at that moment, so
-    a result of r adds r times that risk amount. Trades settle in
-    entry order. With before_day, also returns the balance at the
-    start of that day.
+    Dollar profit from the realistic lot is primary; older outcomes
+    without it fall back to the 20% risk compounding. Trades settle
+    in entry order, balance never below zero.
     """
     equity = START_EQUITY
     start_of_day = START_EQUITY
     ordered = sorted(outcomes, key=lambda o: (
         o["server_day"], o.get("entry_time", 0), o["candidate"]))
     for outcome in ordered:
-        equity *= 1 + RISK_FRACTION * outcome["r"]
+        equity = max(0.0, equity + _pnl(outcome, equity))
         if before_day and outcome["server_day"] < before_day:
             start_of_day = equity
     return equity, start_of_day
@@ -201,28 +230,48 @@ _money = format_money
 
 
 def _today_lots(mine: list[dict], day: str) -> list[float]:
-    """Equivalent lot of each of the day's trades, in entry order.
-
-    Each trade is sized from the balance just before it settled,
-    the same balance its 20% risk was taken from.
-    """
+    """Actual broker lot of each of the day's trades, in entry order."""
     lots = []
     equity = START_EQUITY
     ordered = sorted(mine, key=lambda o: (
         o["server_day"], o.get("entry_time", 0), o["candidate"]))
     for outcome in ordered:
-        if outcome["server_day"] == day \
-                and outcome.get("stop_loss") is not None:
-            distance = abs(outcome["entry"] - outcome["stop_loss"])
-            if distance > 0:
-                lots.append(equivalent_lot(equity, distance))
-        equity *= 1 + RISK_FRACTION * outcome["r"]
+        if outcome["server_day"] == day:
+            if outcome.get("lot") is not None:
+                if outcome["lot"] > 0:
+                    lots.append(outcome["lot"])
+            elif outcome.get("stop_loss") is not None:
+                distance = abs(outcome["entry"] - outcome["stop_loss"])
+                if distance > 0:
+                    lots.append(actual_lot(equity, distance))
+        equity = max(0.0, equity + _pnl(outcome, equity))
     return lots
 
 
+def _today_pnl(mine: list[dict], day: str) -> float:
+    equity = START_EQUITY
+    total = 0.0
+    ordered = sorted(mine, key=lambda o: (
+        o["server_day"], o.get("entry_time", 0), o["candidate"]))
+    for outcome in ordered:
+        pnl = _pnl(outcome, equity)
+        if outcome["server_day"] == day:
+            total += pnl
+        equity = max(0.0, equity + pnl)
+    return total
+
+
 def _counts(outcomes: list[dict]) -> str:
-    wins = sum(1 for o in outcomes if o["r"] > 0)
-    losses = sum(1 for o in outcomes if o["r"] < 0)
+    def won(o):
+        return o["pnl_usd"] > 0 if o.get("pnl_usd") is not None \
+            else o["r"] > 0
+
+    def lost(o):
+        return o["pnl_usd"] < 0 if o.get("pnl_usd") is not None \
+            else o["r"] < 0
+
+    wins = sum(1 for o in outcomes if won(o))
+    losses = sum(1 for o in outcomes if lost(o))
     draws = len(outcomes) - wins - losses
     total_r = sum(o["r"] for o in outcomes)
     rate = f" ({wins / len(outcomes):.0%})" if outcomes else ""
@@ -254,13 +303,18 @@ def summarize(outcomes: list[dict], day: str, pending: int = 0) -> str:
         if lots:
             low, high = format_lot(min(lots)), format_lot(max(lots))
             shown = low if low == high else f"{low}-{high}"
-            lot_text = f" Lot setara hari ini: {shown} lot."
+            lot_text = f" Lot hari ini: {shown} lot."
+        pnl_today = _today_pnl(mine, day)
+        pnl_sign = "+" if pnl_today >= 0 else "-"
+        dead_text = (" Status: habis, versi ini berhenti dan tidak "
+                     "mengambil setup baru." if equity <= 0 else "")
         lines.append(
             f"Versi {version}: hari ini {_counts(today)}, "
-            f"{today_pips:+.0f} pips hari ini.{lot_text} "
+            f"{today_pips:+.0f} pips hari ini, hasil hari ini "
+            f"{pnl_sign}{_money(abs(pnl_today))}.{lot_text} "
             f"Portofolio saya "
             f"{_money(start_of_day)} menjadi {_money(equity)} "
-            f"({sign}{_money(abs(change))}). "
+            f"({sign}{_money(abs(change))}).{dead_text} "
             f"Total sejak mulai: {_counts(mine)}.")
         lines += _by_candidate(today)
     if pending:
@@ -269,11 +323,15 @@ def summarize(outcomes: list[dict], day: str, pending: int = 0) -> str:
     lines.append(
         f"Tiap versi portofolio simulasi sendiri, mulai "
         f"{_money(START_EQUITY)} menuju target "
-        f"{_money(TARGET_EQUITY)}, risiko 20% dari saldo di tiap "
-        "setup. 1R artinya untung atau rugi sebesar jarak entry ke "
-        "stop loss, dan 1 pip artinya harga emas bergerak 0,10 "
-        "dolar. Angka sudah dikurangi biaya perkiraan. Ini paper "
-        "trade, bukan uang sungguhan.")
+        f"{_money(TARGET_EQUITY)}, dengan aturan broker realistis: "
+        "lot minimum 0,01 dan kelipatan 0,01, target risiko 20% "
+        "saldo tetapi lot minimum membuat risiko nyata bisa jauh "
+        "di atas itu, posisi ditutup paksa bila floating loss "
+        "menghabiskan saldo (stop out). Biaya spread 0,20 plus "
+        "slippage 0,05 per sisi sudah dikurangi. 1R artinya untung "
+        "atau rugi sebesar jarak entry ke stop loss, dan 1 pip "
+        "artinya harga emas bergerak 0,10 dolar. Ini paper trade, "
+        "bukan uang sungguhan.")
     return "\n".join(lines)
 
 
@@ -302,10 +360,20 @@ def main() -> int:
         candles = fetch("15", 1000)
         from news_filter import load_calendar
         calendar = load_calendar()
-        new = [settle_trade(t, candles, int(now.timestamp()),
-                            events=calendar)
-               for t in open_trades]
-        new = [o for o in new if o]
+        balances = {v: portfolio(
+            [o for o in outcomes
+             if version_of(o["candidate"]) == v])[0]
+            for v in VERSIONS}
+        new = []
+        for trade in sorted(open_trades, key=lambda t: (
+                t["server_day"], t["entry_time"], t["candidate"])):
+            version = version_of(trade["candidate"])
+            outcome = settle_trade(
+                trade, candles, int(now.timestamp()),
+                events=calendar, balance=balances[version])
+            if outcome:
+                new.append(outcome)
+                balances[version] = outcome["balance_after"]
         if new:
             with open(ROOT / "outcomes.jsonl", "a") as handle:
                 for outcome in new:

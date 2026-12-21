@@ -59,8 +59,8 @@ class LowerBotTest(unittest.TestCase):
                   "stop_loss": 90.0, "take_profit": 115.0}
         text = format_message(record)
         self.assertIn("versi M15, eksperimental", text)
-        self.assertIn("menang 44,8% dari 3580 trade", text)
-        self.assertIn("-0,037R", text)
+        self.assertIn("menang 41,7% dari 5253 trade", text)
+        self.assertIn("-0,060R", text)
 
     def test_ai_record_and_message(self):
         raw = {"candidate": "m15_donchian", "timeframe": "15m",
@@ -77,7 +77,7 @@ class LowerBotTest(unittest.TestCase):
         self.assertIn("versi M15-AI, eksperimental", text)
         self.assertIn("62%", text)
         self.assertIn("tidak tahu apakah take profit akan kena", text)
-        self.assertIn("607 trade", text)
+        self.assertIn("angka historis lama tidak berlaku", text)
 
 
 if __name__ == "__main__":

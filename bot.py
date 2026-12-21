@@ -4,9 +4,11 @@ Evaluates the two Round 2 shortlist rules at the daily 14:00
 broker-server decision candle, exactly as backtested:
   - gap-fade short: gap_pct > q66 and close_location < q33
   - weak-candle short: body_ratio < q33 and close_location < q33
-Thresholds are discovery-slice quantiles, frozen. SL 1.0 and TP 1.5
-ATR units (half the previous day's daily ATR), as in the backtest.
-Every evaluation is appended to setups.jsonl. The strategy is NOT
+Thresholds are discovery-slice quantiles, frozen. Stop loss is a
+fixed 52.5 pips (5.25 price units) and take profit 1.5 times that,
+per the owner's realistic-broker conversion on 2026-12-21; these
+daily candidates have no backtest under the fixed stop yet. Every
+evaluation is appended to setups.jsonl. The strategy is NOT
 proven; this bot collects forward evidence.
 """
 
@@ -20,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from sizing import current_balance, lot_line
+from sizing import current_balance, fixed_levels, is_dead, lot_line
 
 ROOT = Path(__file__).resolve().parent
 SERVER_TZ = ZoneInfo("Europe/Bucharest")
@@ -30,18 +32,11 @@ THRESHOLDS = {
     "body_ratio_q33": 0.31521254511035907,
 }
 SL_ATR, TP_ATR = 1.0, 1.5
-# Backtest record on confirmation 2014-2023, shown with every setup
-# so confidence is stated with its sample size, never as a bare number.
-RULE_RECORD = {
-    "gap_fade_short": {"win_rate_pct": 57.1, "expectancy_r": 0.145,
-                       "n_trades": 168},
-    "weak_candle_short": {"win_rate_pct": 54.4, "expectancy_r": 0.106,
-                          "n_trades": 274},
-    # Trades every day against yesterday's direction. Backtest is
-    # negative; included at the owner's request as a daily control.
-    "daily_always_reversion": {"win_rate_pct": 46.5,
-                               "expectancy_r": -0.038, "n_trades": 2323},
-}
+# Old ATR-stop backtest numbers no longer apply under the fixed
+# 52.5 pip stop; messages say so instead of showing them.
+FIXED_SL_NOTE = ("SL tetap 52,5 pips, belum ada backtest untuk "
+                 "jarak ini pada kandidat ini, angka historis "
+                 "lama tidak berlaku")
 
 
 def fetch(timeframe: str, range_: int) -> list[dict]:
@@ -121,24 +116,27 @@ def evaluate(hourly: list[dict], daily: list[dict],
     # Daily control candidate: always trades, against yesterday.
     prev_up = prev_day["close"] > prev_day["open"]
     daily_direction = -1 if prev_up else 1
+    daily_sl, daily_tp = fixed_levels(entry, daily_direction,
+                                      "donchian")
     record["daily_always"] = {
         "candidate": "daily_always_reversion",
         "direction": "SHORT" if daily_direction == -1 else "LONG",
         "entry": round(entry, 2),
-        "stop_loss": round(entry - daily_direction * SL_ATR * unit, 2),
-        "take_profit": round(entry + daily_direction * TP_ATR * unit, 2),
+        "stop_loss": daily_sl,
+        "take_profit": daily_tp,
     }
     if not rules:
         record["status"] = "no_setup"
         return record
 
+    stop_loss, take_profit = fixed_levels(entry, -1, "donchian")
     record.update({
         "status": "setup",
         "direction": "SHORT",
         "entry_zone": [round(entry - 0.1 * unit, 2),
                        round(entry + 0.1 * unit, 2)],
-        "stop_loss": round(entry + SL_ATR * unit, 2),
-        "take_profit": round(entry - TP_ATR * unit, 2),
+        "stop_loss": stop_loss,
+        "take_profit": take_profit,
         "atr_unit": round(unit, 2),
         "risk_reward": TP_ATR / SL_ATR,
         "valid_until": "end of server day (23:00 server)",
@@ -160,37 +158,26 @@ def format_message(record: dict,
     daily = record.get("daily_always")
     daily_text = ""
     if daily:
-        stats = RULE_RECORD["daily_always_reversion"]
         daily_text = (
             f"\n\nSETUP HARIAN XAU/USD {daily['direction']} (paper, "
             "kandidat kontrol)\n"
-            f"Aturan: selalu trade melawan arah kemarin\n"
-            f"Keyakinan historis: menang {stats['win_rate_pct']}% "
-            f"dari {stats['n_trades']} trade backtest, rata-rata "
-            f"{stats['expectancy_r']}R per trade (negatif, diuji "
-            "sebagai pembanding)\n"
+            "Aturan: selalu trade melawan arah kemarin\n"
+            f"{FIXED_SL_NOTE}\n"
             f"Entry sekitar: {daily['entry']}\n"
             f"Stop loss: {daily['stop_loss']}\n"
             f"Take profit: {daily['take_profit']}\n"
-            + lot_line(balance, daily["entry"],
-                       daily["stop_loss"]))
+            + lot_line(balance, daily["entry"], daily["stop_loss"],
+                       1 if daily["direction"] == "LONG" else -1))
     if record["status"] != "setup":
         return (f"XAU/USD {record.get('decision_day_server', '')}: "
                 "tidak ada setup dari aturan selektif hari ini. "
                 "(Mode paper, strategi belum terbukti.)" + daily_text)
     rules = ", ".join(record["rules_fired"])
-    confidence_lines = []
-    for rule in record["rules_fired"]:
-        stats = RULE_RECORD[rule]
-        confidence_lines.append(
-            f"Keyakinan historis {rule}: menang "
-            f"{stats['win_rate_pct']}% dari {stats['n_trades']} trade "
-            f"backtest, rata-rata +{stats['expectancy_r']}R per trade")
+    confidence = FIXED_SL_NOTE
     if len(record["rules_fired"]) > 1:
-        confidence_lines.append(
-            "Dua aturan terpicu bersamaan: sinyal lebih kuat dari "
-            "biasanya, tapi belum terukur terpisah di backtest")
-    confidence = "\n".join(confidence_lines)
+        confidence += ("\nDua aturan terpicu bersamaan: sinyal "
+                       "lebih kuat dari biasanya, tapi belum "
+                       "terukur terpisah di backtest")
     return (
         f"SETUP XAU/USD {record['direction']} (paper)\n"
         f"Aturan terpicu: {rules}\n"
@@ -200,7 +187,7 @@ def format_message(record: dict,
         f"Take profit: {record['take_profit']}\n"
         + lot_line(balance,
                    sum(record["entry_zone"]) / 2,
-                   record["stop_loss"]) + "\n"
+                   record["stop_loss"], -1) + "\n"
         f"Risk:reward 1:{record['risk_reward']}\n"
         f"Berlaku sampai: {record['valid_until']}\n"
         f"Invalidasi: {record['invalidation']}\n"
@@ -209,6 +196,9 @@ def format_message(record: dict,
 
 
 def main() -> int:
+    if is_dead("H1"):
+        print("NO_SETUP")
+        return 0
     hourly = fetch("60", 300)
     daily = fetch("D", 60)
     record = evaluate(hourly, daily)

@@ -1,10 +1,12 @@
-"""Early TP/SL hit notices for today's paper setups.
+"""Early TP/SL/stop-out hit notices for today's paper setups.
 
 Runs beside the 15-minute lower-timeframe check. Settlement at
 market close stays the official result; this only tells the owner
 sooner that a level was touched. Each setup is announced once,
-tracked in hits_notified.json. A candle touching both levels
-counts as a stop loss, matching settle.py.
+tracked in hits_notified.json. A candle touching both an adverse
+and a favorable level counts as the adverse one, matching
+settle.py. The stop-out level comes from the version balance and
+the realistic broker lot.
 """
 
 from __future__ import annotations
@@ -16,8 +18,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from bot import fetch
-from settle import COST_PRICE, PIP_SIZE, normalize_trades
-from sizing import RISK_FRACTION, current_balance, format_money, version_of
+from settle import PIP_SIZE, normalize_trades
+from sizing import (COST_PRICE, actual_lot, current_balance,
+                    format_money, stop_out_price, version_of)
 
 ROOT = Path(__file__).resolve().parent
 SERVER_TZ = ZoneInfo("Europe/Bucharest")
@@ -37,20 +40,34 @@ def save_state(path: Path, notified: set[str]) -> None:
     os.replace(tmp, path)
 
 
-def detect_hit(trade: dict, candles: list[dict]) -> tuple[str, bool] | None:
+def adverse_level(trade: dict, balance: float) -> tuple[str, float]:
+    """Nearer of stop loss and stop-out, as in settle.py."""
+    risk = abs(trade["entry"] - trade["stop_loss"])
+    lot = actual_lot(balance, risk)
+    if lot <= 0:
+        return "SL", trade["stop_loss"]
+    so = stop_out_price(balance, lot, trade["entry"],
+                        trade["direction"])
+    if abs(so - trade["entry"]) < risk:
+        return "SO", so
+    return "SL", trade["stop_loss"]
+
+
+def detect_hit(trade: dict, candles: list[dict],
+               balance: float = 10.0) -> tuple[str, bool] | None:
     start = trade["entry_time"] // 900 * 900
     direction = trade["direction"]
+    kind, level = adverse_level(trade, balance)
     for candle in sorted(candles, key=lambda c: c["time"]):
         if candle["time"] < start:
             continue
-        hit_stop = (candle["low"] <= trade["stop_loss"]
-                    if direction == 1
-                    else candle["high"] >= trade["stop_loss"])
+        hit_adverse = (candle["low"] <= level if direction == 1
+                       else candle["high"] >= level)
         hit_target = (candle["high"] >= trade["take_profit"]
                       if direction == 1
                       else candle["low"] <= trade["take_profit"])
-        if hit_stop:
-            return "SL", hit_target
+        if hit_adverse:
+            return kind, hit_target
         if hit_target:
             return "TP", False
     return None
@@ -61,25 +78,33 @@ def _num(value: float, digits: int = 2) -> str:
 
 
 def format_hit(trade: dict, kind: str, both: bool, balance: float) -> str:
-    level = trade["take_profit"] if kind == "TP" else trade["stop_loss"]
+    if kind == "TP":
+        level = trade["take_profit"]
+    else:
+        _, level = adverse_level(trade, balance)
     risk = abs(trade["entry"] - trade["stop_loss"])
+    lot = actual_lot(balance, risk)
     result_r = (trade["direction"] * (level - trade["entry"]) / risk
                 - COST_PRICE / risk)
     pips = trade["direction"] * (level - trade["entry"]) / PIP_SIZE
-    dollars = result_r * RISK_FRACTION * balance
-    name = "take profit" if kind == "TP" else "stop loss"
+    dollars = trade["direction"] * (level - trade["entry"]) \
+        * lot * 100 - COST_PRICE * lot * 100
+    name = {"TP": "take profit", "SL": "stop loss",
+            "SO": "stop out (saldo habis, posisi ditutup paksa)"}[kind]
     direction = "LONG" if trade["direction"] == 1 else "SHORT"
+    sign = "+" if dollars >= 0 else "-"
     lines = [
         f"Setup versi {version_of(trade['candidate'])} kena {name} "
         f"(paper)",
         f"Kandidat: {trade['candidate']} {direction}, "
         f"entry {_num(trade['entry'])}, {name} {_num(level)}",
         f"Hasil kira-kira: {pips:+.0f} pips, {_num(result_r)}R, "
-        f"{format_money(dollars)}",
+        f"{sign}{format_money(abs(dollars))}",
     ]
     if both:
-        lines.append("Satu candle menyentuh TP dan SL sekaligus, "
-                     "dihitung kena SL seperti penilaian resmi.")
+        lines.append("Satu candle menyentuh TP dan level rugi "
+                     "sekaligus, dihitung kena level rugi seperti "
+                     "penilaian resmi.")
     return "\n".join(lines)
 
 
@@ -97,11 +122,11 @@ def check(setups_path: Path, state_path: Path, candles: list[dict],
     for trade in normalize_trades(records):
         if trade["server_day"] != today or trade["key"] in notified:
             continue
-        hit = detect_hit(trade, candles)
+        balance = current_balance(version_of(trade["candidate"]))
+        hit = detect_hit(trade, candles, balance)
         if hit is None:
             continue
         kind, both = hit
-        balance = current_balance(version_of(trade["candidate"]))
         blocks.append(format_hit(trade, kind, both, balance))
         notified.add(trade["key"])
     if not blocks:

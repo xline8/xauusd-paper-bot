@@ -109,7 +109,7 @@ class NewsSettleTest(unittest.TestCase):
         out = settle_trade(trade, candles, after, events=CALENDAR)
         self.assertEqual(out["exit_reason"], "news_event_exit")
         self.assertEqual(out["exit"], 103.0)
-        self.assertAlmostEqual(out["r"], 0.3 - 0.4 / 10)
+        self.assertAlmostEqual(out["r"], 0.3 - 0.3 / 10)
         # The unfiltered twin keeps riding and hits take profit.
         twin = dict(trade, candidate="m15_ai_donchian")
         out_twin = settle_trade(twin, candles, after, events=CALENDAR)

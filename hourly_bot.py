@@ -24,27 +24,19 @@ sys.path.insert(0, str(ROOT))
 
 from bot import daily_atr_unit, fetch  # noqa: E402
 from cot_whale import fade_allows, load_or_refresh, whale_state  # noqa: E402
-from sizing import current_balance, lot_line  # noqa: E402
+from sizing import (current_balance, fixed_levels, is_dead,  # noqa: E402
+                    lot_line)
 from scripts.round2_common import TEXTBOOK  # noqa: E402
 from scripts.round2_meta import PRIMARIES  # noqa: E402
 from scripts.run_search import generate  # noqa: E402
 from src.features.matrix import feature_matrix, feature_set_columns  # noqa: E402
 
 SERVER_TZ = ZoneInfo("Europe/Bucharest")
-RECORD = {
-    "meta_donchian": {"win_rate_pct": 48.8, "expectancy_r": 0.069,
-                      "n_trades": 537},
-    "meta_pooled": {"win_rate_pct": 50.2, "expectancy_r": 0.061,
-                    "n_trades": 309},
-    "meta_bollinger": {"win_rate_pct": 50.9, "expectancy_r": -0.004,
-                       "n_trades": 332},
-    "meta_macd": {"win_rate_pct": 47.4, "expectancy_r": -0.006,
-                  "n_trades": 365},
-    # Fade-the-whale donchian, backtest 2014-2023, unproven and
-    # unstable between periods.
-    "whale_fade_donchian": {"win_rate_pct": 46.7,
-                            "expectancy_r": 0.047, "n_trades": 492},
-}
+# AI and whale candidates have no backtest under the fixed 52.5
+# pip stop yet; old ATR-stop numbers are not shown as if they apply.
+FIXED_SL_NOTE = ("SL tetap 52,5 pips, belum ada backtest untuk "
+                 "jarak ini pada kandidat ini, angka historis "
+                 "lama tidak berlaku")
 # family -> (candidate name, probability threshold as backtested)
 FAMILY_CANDIDATES = {
     "donchian": ("meta_donchian", 0.50),
@@ -82,14 +74,16 @@ def build_bars(hourly: list[dict]) -> pd.DataFrame:
 
 def whale_record(setup, entry_reference: float, candle_time: int,
                  evaluated_at: str, state: dict) -> dict:
+    stop_loss, take_profit = fixed_levels(
+        entry_reference, setup.direction, "donchian")
     return {
         "evaluated_at": evaluated_at,
         "candidate": "whale_fade_donchian",
         "timeframe": "whale",
         "direction": "LONG" if setup.direction == 1 else "SHORT",
         "entry_reference": entry_reference,
-        "stop_loss": round(float(setup.stop_loss), 2),
-        "take_profit": round(float(setup.take_profit), 2),
+        "stop_loss": stop_loss,
+        "take_profit": take_profit,
         "decision_candle_time": candle_time,
         "cot_report_date": state["report_date"],
         "cot_net": state["net"],
@@ -102,7 +96,6 @@ def format_whale_message(record: dict,
                          balance: float | None = None) -> str:
     if balance is None:
         balance = current_balance("Lawan Paus (H1)")
-    stats = RECORD["whale_fade_donchian"]
     whale = ("ramai long dan masih menambah"
              if record["whale_direction"] == 1
              else "ramai short dan masih menambah")
@@ -117,19 +110,17 @@ def format_whale_message(record: dict,
         f"berubah {change} dalam 4 minggu). "
         "Versi ini justru mengambil arah berlawanan saat posisi "
         "paus terlalu ramai.\n"
-        f"Historis: menang {stats['win_rate_pct']}% dari "
-        f"{stats['n_trades']} trade backtest 2014-2023, rata-rata "
-        f"+{stats['expectancy_r']}R per trade, tapi hasilnya tidak "
-        "stabil antarperiode dan belum terbukti menang.\n"
+        f"{FIXED_SL_NOTE}\n"
         f"Entry sekitar: {record['entry_reference']:.2f}\n"
         f"Stop loss: {record['stop_loss']:.2f}\n"
         f"Take profit: {record['take_profit']:.2f}\n"
         + lot_line(balance, record["entry_reference"],
-                   record["stop_loss"]) + "\n"
+                   record["stop_loss"],
+                   1 if record["direction"] == "LONG" else -1) + "\n"
         "Risk:reward 1:1,5, berlaku sampai akhir hari server\n"
         "Portofolio versi Lawan Paus (H1) terpisah, mulai $10, "
-        "risiko 20% saldo per setup. Ini pengumpulan bukti "
-        "forward, bukan saran keuangan.")
+        "aturan broker realistis lot minimum 0,01. Ini "
+        "pengumpulan bukti forward, bukan saran keuangan.")
 
 
 def main() -> int:
@@ -184,7 +175,7 @@ def main() -> int:
                 prob = float(bundle["model"]
                              .predict_proba(features)[0, 1])
                 if prob >= threshold:
-                    setups_found.append((candidate, setup, prob))
+                    setups_found.append((candidate, setup, prob, family))
             with open(ROOT / "model_pooled.pkl", "rb") as handle:
                 bundle = pickle.load(handle)
             features = matrix[cols].iloc[[last_idx]].copy()
@@ -193,10 +184,12 @@ def main() -> int:
             features = features[bundle["columns"]]
             prob = float(bundle["model"].predict_proba(features)[0, 1])
             if prob >= 0.50:
-                setups_found.append(("meta_pooled", setup, prob))
+                setups_found.append(("meta_pooled", setup, prob, family))
+    if is_dead("H1"):
+        setups_found = []
 
     whale_messages = []
-    if donchian_setups:
+    if donchian_setups and not is_dead("Lawan Paus (H1)"):
         server_day = now.astimezone(SERVER_TZ).date()
         state = whale_state(load_or_refresh(), server_day)
         if state is not None:
@@ -217,18 +210,21 @@ def main() -> int:
         print("NO_SETUP")
         return 0
 
-    for candidate, setup, prob in setups_found:
-        stats = RECORD[candidate]
+    for candidate, setup, prob, family in setups_found:
         direction = "LONG" if setup.direction == 1 else "SHORT"
+        entry = float(last["Close"])
+        stop_loss, take_profit = fixed_levels(
+            entry, setup.direction, family)
+        rr = "1:1" if family == "bollinger" else "1:1,5"
         record = {
             "evaluated_at": now.isoformat(),
             "candidate": candidate,
             "primary": setup.reason,
             "direction": direction,
             "model_probability": round(prob, 3),
-            "entry_reference": float(last["Close"]),
-            "stop_loss": round(float(setup.stop_loss), 2),
-            "take_profit": round(float(setup.take_profit), 2),
+            "entry_reference": entry,
+            "stop_loss": stop_loss,
+            "take_profit": take_profit,
         }
         with open(ROOT / "setups.jsonl", "a") as handle:
             handle.write(json.dumps(record) + "\n")
@@ -236,16 +232,14 @@ def main() -> int:
             f"SETUP XAU/USD {direction} (paper)\n"
             f"Kandidat: {candidate} (sinyal {setup.reason})\n"
             f"Keyakinan model: {prob:.0%} peluang trade ini untung "
-            f"menurut model; historis backtest menang "
-            f"{stats['win_rate_pct']}% dari {stats['n_trades']} trade, "
-            f"rata-rata {stats['expectancy_r']:+}R\n"
-            f"Entry sekitar: {float(last['Close']):.2f}\n"
-            f"Stop loss: {setup.stop_loss:.2f}\n"
-            f"Take profit: {setup.take_profit:.2f}\n"
-            + lot_line(current_balance("H1"),
-                       float(last["Close"]),
-                       float(setup.stop_loss)) + "\n"
-            f"Risk:reward 1:1,5, berlaku sampai akhir hari server\n"
+            "menurut model. "
+            f"{FIXED_SL_NOTE}\n"
+            f"Entry sekitar: {entry:.2f}\n"
+            f"Stop loss: {stop_loss:.2f}\n"
+            f"Take profit: {take_profit:.2f}\n"
+            + lot_line(current_balance("H1"), entry, stop_loss,
+                       setup.direction) + "\n"
+            f"Risk:reward {rr}, berlaku sampai akhir hari server\n"
             "Catatan: strategi belum terbukti menang; pengumpulan "
             "bukti forward, bukan saran keuangan.")
     for message in whale_messages:
