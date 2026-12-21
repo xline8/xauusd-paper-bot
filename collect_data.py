@@ -10,6 +10,7 @@ historical dataset and the sealed hold-out: different source
 from __future__ import annotations
 
 import csv
+import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -67,12 +68,37 @@ def collect(timeframe: str, filename: str) -> dict:
             "to": datetime.fromtimestamp(times[-1], timezone.utc)}
 
 
+def collect_xaus_daily() -> str:
+    """Daily closes from xaus.com as an independent cross-check."""
+    import urllib.request
+    request = urllib.request.Request(
+        "https://xaus.com/api/v1/history",
+        headers={"User-Agent": "xauusd-bot data collector"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        payload = json.loads(response.read())
+    points = payload.get("points", [])
+    path = LIVE_DIR / "XAU_1d_xaus.csv"
+    LIVE_DIR.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["date", "close", "high", "low", "source"])
+        for point in points:
+            writer.writerow([point["d"], point["c"], point.get("h"),
+                             point.get("l"), "xaus.com"])
+    return (f"xaus harian: {len(points)} hari, "
+            f"{points[0]['d']} s.d. {points[-1]['d']}")
+
+
 def main() -> int:
     for timeframe, filename in TIMEFRAMES.items():
         result = collect(timeframe, filename)
         print(f"{result['timeframe']}: +{result['added']} candle baru, "
               f"total {result['total']}, "
               f"{result['from']:%Y-%m-%d} s.d. {result['to']:%Y-%m-%d %H:%M} UTC")
+    try:
+        print(collect_xaus_daily())
+    except Exception as error:  # cross-check source is optional
+        print(f"xaus harian gagal (sumber pembanding): {error}")
     return 0
 
 
