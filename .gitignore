@@ -5,3 +5,4 @@ setups.jsonl
 outcomes.jsonl
 hourly_state.json
 lower_state.json
+hits_notified.json

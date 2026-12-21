@@ -13,7 +13,10 @@ cost assumption, stop loss counted first when one candle touches
 both stop and target. Setup messages and the close report also show
 the equivalent lot for the 20% risk (one gold lot is 100 ounces),
 which at a 10 USD balance sits below the usual 0.01 broker minimum;
-that is display only, the simulation allows any fraction.
+that is display only, the simulation allows any fraction. When a
+setup's take profit or stop loss is touched during the day, the
+15-minute check also sends one early notice per setup; the market
+close report stays the official result.
 
 ## Versions
 
@@ -58,6 +61,8 @@ that is display only, the simulation allows any fraction.
 - lower_bot.py: M15/M30 raw, AI, and news-filter versions.
 - news_filter.py and events.json: event windows and calendar.
 - cot_whale.py and cot_cache.json: COT fetch, cache, whale state.
+- hit_check.py: early TP/SL touch notices for today's setups,
+  once each, tracked in hits_notified.json.
 - settle.py: market-close settlement and the seven-portfolio
   report.
 - setups.jsonl and outcomes.jsonl: recorded setups and results,
