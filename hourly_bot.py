@@ -53,6 +53,12 @@ FAMILY_CANDIDATES = {
 }
 
 
+def candle_is_fresh(candle_time: int, now_ts: float) -> bool:
+    # A candle that closed over an hour ago means the market is
+    # closed or data is lagging; never record it as a live setup.
+    return now_ts - (candle_time + 3600) <= 3600
+
+
 def build_bars(hourly: list[dict]) -> pd.DataFrame:
     bars = pd.DataFrame(hourly)
     bars = bars.rename(columns={"open": "Open", "high": "High",
@@ -137,6 +143,9 @@ def main() -> int:
         return 0
     last_idx = int(closed.index[-1])
     last = bars.iloc[last_idx]
+    if not candle_is_fresh(int(last["time"]), now.timestamp()):
+        print("NO_SETUP")
+        return 0
 
     state_path = ROOT / "hourly_state.json"
     state = json.loads(state_path.read_text()) if state_path.exists() \

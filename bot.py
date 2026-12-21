@@ -70,8 +70,9 @@ def daily_atr_unit(daily: list[dict]) -> float:
     return atr / 2
 
 
-def evaluate(hourly: list[dict], daily: list[dict]) -> dict:
-    now = datetime.now(timezone.utc)
+def evaluate(hourly: list[dict], daily: list[dict],
+             now: datetime | None = None) -> dict:
+    now = now or datetime.now(timezone.utc)
     # Decision candle: latest closed 1h candle stamped 14:00 server.
     decision = None
     for candle in reversed(hourly):
@@ -85,6 +86,12 @@ def evaluate(hourly: list[dict], daily: list[dict]) -> dict:
 
     decision_day = datetime.fromtimestamp(
         decision["time"], timezone.utc).astimezone(SERVER_TZ).date()
+    if decision_day != now.astimezone(SERVER_TZ).date():
+        # Market closed today (holiday): the newest 14:00 candle is
+        # from an earlier day and must not be traded as today's.
+        return {"status": "stale_decision_candle",
+                "evaluated_at": now.isoformat(),
+                "decision_day_server": str(decision_day)}
     today = daily[-1]
     prev_day = daily[-2]
     gap_pct = math.log(today["open"] / prev_day["close"])
@@ -142,6 +149,12 @@ def evaluate(hourly: list[dict], daily: list[dict]) -> dict:
 
 def format_message(record: dict,
                    balance: float | None = None) -> str:
+    if record["status"] == "stale_decision_candle":
+        return ("XAU/USD: market tampaknya tutup hari ini (candle "
+                "keputusan terakhir dari "
+                f"{record['decision_day_server']}), jadi tidak ada "
+                "setup hari ini. (Mode paper, strategi belum "
+                "terbukti.)")
     if balance is None:
         balance = current_balance("H1")
     daily = record.get("daily_always")

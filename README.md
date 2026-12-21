@@ -4,7 +4,11 @@ Paper trading only. Seven versions run side by side, each with its
 own simulated portfolio starting at 10 USD, risking 20% of the
 balance per setup, target 10,000 USD. None of them is proven to
 win; this is forward evidence collection, not financial advice.
-Results are settled at market close in R after a 0.40 price-unit
+Stale candles never become setups: on a market holiday the daily
+check reports the market as closed instead of reusing an earlier
+day's decision candle, and the hourly check stays silent when its
+newest closed candle is over an hour old, matching the M15/M30
+guard. Results are settled at market close in R after a 0.40 price-unit
 cost assumption, stop loss counted first when one candle touches
 both stop and target. Setup messages and the close report also show
 the equivalent lot for the 20% risk (one gold lot is 100 ounces),
