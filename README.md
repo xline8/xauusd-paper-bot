@@ -11,6 +11,7 @@
 [![Data](https://img.shields.io/badge/Data-OANDA%20XAU%2FUSD%20via%20TradingView-orange?style=flat-square)](https://www.tradingview.com/)
 [![Paper only](https://img.shields.io/badge/Mode-paper%20only-red?style=flat-square)](#overview)
 [![Tests](https://img.shields.io/badge/Tests-69%20passing-brightgreen?style=flat-square)](#testing)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
 
 [Overview](#overview) · [Features](#features) · [How It Works](#how-it-works) · [Getting Started](#getting-started) · [CLI Usage](#cli-usage) · [Project Structure](#project-structure) · [Testing](#testing) · [Limitations](#limitations) · [Credits](#credits)
 
@@ -183,7 +184,7 @@ the CFTC's public Commitments of Traders reports.
 
 ## License
 
-No license file yet. All rights reserved until one is added.
+MIT. See [LICENSE](LICENSE).
 
 
 <div align="center">
