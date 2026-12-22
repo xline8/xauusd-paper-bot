@@ -174,7 +174,10 @@ Candle data comes through the unofficial TradingView client
 ([Mathieu2301/TradingView-API](https://github.com/Mathieu2301/TradingView-API)),
 which this project found via
 [neosun100/tradingview-api-python](https://github.com/neosun100/tradingview-api-python).
-Daily cross-check data comes from the free
+Historical research data comes from
+[xline8/xau-usd-historical-data](https://github.com/xline8/xau-usd-historical-data),
+XAU/USD candles from 2004 to 2026 across nine timeframes. Daily
+cross-check data comes from the free
 [xaus.com API](https://xaus.com/api/). Positioning data comes from
 the CFTC's public Commitments of Traders reports.
 
