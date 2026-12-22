@@ -43,6 +43,7 @@ This is not a signal service and not financial advice. No version is proven to w
 | Frozen judging rules | News version: no verdict before 30 event windows or 200 setups. Whale version: no verdict before 100 forward trades |
 | Stale-candle guard | On market holidays the bot reports the market closed instead of reusing an old decision candle |
 | Early hit notices | One notice per setup when take profit, stop loss, or stop-out is touched; the close report stays official |
+| Loss review | At each market close every losing trade gets a plain-language cause from its candle path, and recurring causes accumulate across days |
 | Daily data collection | After each market close, closed M15/M30/H1/daily candles are appended to a live dataset, deduplicated by timestamp |
 | Round revival | A dead version can restart as a new round with fresh paper equity; earlier rounds stay recorded and counted |
 
@@ -58,6 +59,7 @@ This is not a signal service and not financial advice. No version is proven to w
 | Whale filter (`cot_whale.py`) | CFTC disaggregated COT managed-money positioning; trades only against a crowded, rising whale, never on stale reports |
 | Sizing (`sizing.py`) | Broker lot, stop-out level, fixed levels, and version balances from settled outcomes plus round deposits |
 | Settlement (`settle.py`) | Judges each setup against 15-minute candles: take profit, stop loss, stop-out, news exit, or market close, whichever comes first. A candle touching both sides counts as adverse |
+| Loss review (`loss_review.py`) | Classifies each loss after settlement: wrong direction, fighting the day's move, stop hit before the target was later reached, near-target reversal, or stop-out from the minimum lot. Identical entries across versions count as one market event. Strategies never change on one day's losses; a cause repeated in at least 10 unique losing events, at least 40% of at least 20, earns a separate improved paper version while the old one keeps running |
 | Collection (`collect_data.py`) | Appends closed candles to a separate live dataset after market close, with an independent daily cross-check source |
 
 Frozen constants: start equity 10 USD, target 10,000 USD, risk fraction 0.20, minimum lot 0.01, lot step 0.01, fixed stop distance 5.25, cost 0.30 price units per round trip, meta-model thresholds 0.50 (donchian, macd) and 0.55 (bollinger).
@@ -112,6 +114,7 @@ python3 hourly_bot.py
 python3 lower_bot.py     # M15/M30 raw, AI, and news-filter checks
 python3 hit_check.py     # early TP/SL/stop-out touch notices
 python3 settle.py        # market-close settlement and portfolio report
+python3 loss_review.py   # why each losing trade lost, after settlement
 python3 collect_data.py  # append closed candles to the live dataset
 ```
 
@@ -128,6 +131,7 @@ xauusd-paper-bot/
 ├── lower_bot.py            # M15/M30 raw, AI, news-filter versions
 ├── hit_check.py            # early TP/SL/stop-out notices, once each
 ├── settle.py               # market-close settlement and report
+├── loss_review.py          # per-loss cause review at market close
 ├── sizing.py               # broker lot, stop-out, balances, deposits
 ├── collect_data.py         # live dataset collection after close
 ├── news_filter.py          # event windows for the news version
@@ -139,7 +143,7 @@ xauusd-paper-bot/
 ├── fetch_history.js        # historical candle fetch helper
 ├── patch_proxy.py          # proxy patch for the Node fetcher
 ├── train_lower_models.py   # trains M15/M30 meta-models
-├── test_*.py               # test suite, 69 tests
+├── test_*.py               # test suite, 75 tests
 ├── package.json            # Node dependencies
 └── README.md
 ```
@@ -152,13 +156,15 @@ Recorded setups (`setups.jsonl`), outcomes (`outcomes.jsonl`), model files (`*.p
 python -m pytest -q
 ```
 
-69 tests passing. The suite covers broker sizing and stop-out levels, settlement order and adverse-candle rules, stale-candle guards, hit notices firing once per setup, news and whale filter windows, and the lower-timeframe checks.
+75 tests passing. The suite covers broker sizing and stop-out levels, settlement order and adverse-candle rules, loss-cause classification, stale-candle guards, hit notices firing once per setup, news and whale filter windows, and the lower-timeframe checks.
 
 ## Limitations
 
 The candle source is an unofficial TradingView feed. If that path closes or changes, the bot stops receiving data until the fetcher is repaired or replaced; this is the project's largest longevity risk. Prices are OANDA quotes, not Exness quotes, so spreads and fills differ slightly from a real Exness account.
 
 Simultaneous setups in one version each size against the balance before that trade in settlement order. A real account would share one equity pool across open positions, so combined floating loss is understated when several setups overlap.
+
+Loss causes are read from 15-minute candle extremes, so the order of moves inside one candle is unknown and each loss gets one main cause even when several contributed. The review records evidence for a later version change; it never retunes a running version by itself.
 
 Meta-models were trained on history through 2023 and are not retrained automatically. If market character shifts, filter quality decays; the forward record is how that decay gets measured. The economic calendar is curated by hand from official schedules and goes stale if not refreshed; records are flagged when coverage runs low.
 
