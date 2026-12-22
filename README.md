@@ -12,7 +12,7 @@
 [![Paper only](https://img.shields.io/badge/Mode-paper%20only-red?style=flat-square)](#overview)
 [![Tests](https://img.shields.io/badge/Tests-69%20passing-brightgreen?style=flat-square)](#testing)
 
-[Overview](#overview) · [Features](#features) · [How It Works](#how-it-works) · [Getting Started](#getting-started) · [CLI Usage](#cli-usage) · [Project Structure](#project-structure) · [Testing](#testing) · [Limitations](#limitations)
+[Overview](#overview) · [Features](#features) · [How It Works](#how-it-works) · [Getting Started](#getting-started) · [CLI Usage](#cli-usage) · [Project Structure](#project-structure) · [Testing](#testing) · [Limitations](#limitations) · [Credits](#credits)
 
 </div>
 
@@ -167,9 +167,21 @@ Nothing here has been tested on Windows or macOS. The reference environment is L
 
 Keep changes small and one logical change per commit, with tests and documentation updated in the same commit. Any change to a frozen constant, threshold, or judging rule needs the reason recorded in the commit body, because silently moving a rule invalidates the forward evidence collected under it. The test suite must pass before anything is called done.
 
+## Credits
+
+Candle data comes through the unofficial TradingView client
+[@mathieuc/tradingview](https://www.npmjs.com/package/@mathieuc/tradingview)
+([Mathieu2301/TradingView-API](https://github.com/Mathieu2301/TradingView-API)),
+which this project found via
+[neosun100/tradingview-api-python](https://github.com/neosun100/tradingview-api-python).
+Daily cross-check data comes from the free
+[xaus.com API](https://xaus.com/api/). Positioning data comes from
+the CFTC's public Commitments of Traders reports.
+
 ## License
 
 No license file yet. All rights reserved until one is added.
+
 
 <div align="center">
 
