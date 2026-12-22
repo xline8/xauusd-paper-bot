@@ -24,8 +24,8 @@ sys.path.insert(0, str(ROOT))
 
 from bot import daily_atr_unit, fetch  # noqa: E402
 from cot_whale import fade_allows, load_or_refresh, whale_state  # noqa: E402
-from sizing import (current_balance, fixed_levels, is_dead,  # noqa: E402
-                    lot_line)
+from messages import lot_line  # noqa: E402
+from sizing import current_balance, fixed_levels, is_dead  # noqa: E402
 from scripts.round2_common import TEXTBOOK  # noqa: E402
 from scripts.round2_meta import PRIMARIES  # noqa: E402
 from scripts.run_search import generate  # noqa: E402

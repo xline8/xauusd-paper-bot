@@ -19,8 +19,9 @@ from zoneinfo import ZoneInfo
 
 from bot import fetch
 from settle import PIP_SIZE, normalize_trades
+from messages import money as format_money
 from sizing import (COST_PRICE, actual_lot, current_balance,
-                    format_money, stop_out_price, version_of)
+                    stop_out_price, version_of)
 
 ROOT = Path(__file__).resolve().parent
 SERVER_TZ = ZoneInfo("Europe/Bucharest")

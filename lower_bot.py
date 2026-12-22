@@ -39,8 +39,9 @@ sys.path.insert(0, str(ROOT))
 
 from bot import daily_atr_unit, fetch  # noqa: E402
 from news_filter import load_calendar, news_record  # noqa: E402
+from messages import lot_line  # noqa: E402
 from sizing import (current_balance, fixed_levels, is_dead,  # noqa: E402
-                    lot_line, version_of)
+                    version_of)
 from scripts.round2_common import TEXTBOOK  # noqa: E402
 from scripts.run_search import generate  # noqa: E402
 from src.features.matrix import feature_matrix  # noqa: E402

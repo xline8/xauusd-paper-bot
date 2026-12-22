@@ -22,7 +22,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from sizing import current_balance, fixed_levels, is_dead, lot_line
+from messages import lot_line
+from sizing import current_balance, fixed_levels, is_dead
 
 ROOT = Path(__file__).resolve().parent
 SERVER_TZ = ZoneInfo("Europe/Bucharest")

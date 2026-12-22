@@ -1,7 +1,8 @@
 import unittest
 
+from messages import lot_line
 from sizing import (COST_PRICE, FIXED_SL_DISTANCE, actual_lot,
-                    fixed_levels, lot_line, stop_out_price)
+                    fixed_levels, stop_out_price)
 
 
 class ActualLotTest(unittest.TestCase):

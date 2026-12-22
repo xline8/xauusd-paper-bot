@@ -21,9 +21,11 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from bot import fetch
+from messages import lot as format_lot
+from messages import money as format_money
 from sizing import (COST_PRICE, RISK_FRACTION, START_EQUITY,
-                    VERSIONS, actual_lot, format_lot, format_money,
-                    load_deposits, stop_out_price, version_of)
+                    VERSIONS, actual_lot, load_deposits,
+                    stop_out_price, version_of)
 
 ROOT = Path(__file__).resolve().parent
 SERVER_TZ = ZoneInfo("Europe/Bucharest")

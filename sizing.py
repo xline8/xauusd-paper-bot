@@ -81,34 +81,6 @@ def fixed_levels(entry: float, direction: int,
     return round(stop_loss, 3), round(take_profit, 3)
 
 
-def format_money(value: float) -> str:
-    return f"${value:,.2f}"
-
-
-def format_lot(lot: float) -> str:
-    return f"{lot:.2f}"
-
-
-def _num(value: float) -> str:
-    return f"{value:.2f}"
-
-
-def lot_line(balance: float, entry: float, stop_loss: float,
-             direction: int) -> str:
-    distance = abs(entry - stop_loss)
-    lot = actual_lot(balance, distance)
-    risk_dollars = distance * lot * 100
-    risk_pct = risk_dollars / balance * 100 if balance > 0 else 0
-    line = (f"Lot: {format_lot(lot)} lot "
-            f"(risk to stop loss {format_money(risk_dollars)}, "
-            f"{math.floor(risk_pct + 0.5):.0f}% of balance; the "
-            "balance is wiped out if price moves against the "
-            f"position to {_num(stop_out_price(balance, lot, entry, direction))})")
-    if risk_dollars < balance:
-        line += ", stop loss is reached before the balance runs out"
-    return line
-
-
 def _outcome_pnl(outcome: dict, equity_before: float) -> float:
     if outcome.get("pnl_usd") is not None:
         return float(outcome["pnl_usd"])

@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from sizing import (current_balance, equivalent_lot, lot_line,
-                    version_of)
+from messages import lot_line
+from sizing import current_balance, equivalent_lot, version_of
 
 
 class EquivalentLotTest(unittest.TestCase):

@@ -13,6 +13,7 @@ import hit_check
 import hourly_bot
 import loss_review
 import lower_bot
+import messages
 import settle
 import sizing
 
@@ -98,9 +99,9 @@ def build_cases() -> dict[str, str]:
         {**news, "next_event_name": None, "calendar_stale": True},
         balance=10.0)
 
-    cases["lot_line_min_lot"] = sizing.lot_line(
+    cases["lot_line_min_lot"] = messages.lot_line(
         10.0, 3650.0, 3655.25, -1)
-    cases["lot_line_covered"] = sizing.lot_line(
+    cases["lot_line_covered"] = messages.lot_line(
         1000.0, 3650.0, 3630.0, -1)
 
     trade = {"candidate": "m15_donchian", "direction": 1,
@@ -161,10 +162,6 @@ def build_cases() -> dict[str, str]:
     cases["loss_grouped_threshold"] = loss_review.format_reviews(
         week, history)
 
-    try:
-        import messages
-    except ImportError:
-        return cases
     if hasattr(messages, "render_hourly_meta"):
         cases["hourly_meta"] = messages.render_hourly_meta(
             "meta_donchian", "donchian_breakout", 0.62, 3650.0,
