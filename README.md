@@ -1,108 +1,179 @@
-# XAU/USD paper bot
+<a id="top"></a>
 
-Paper trading only. Seven versions run side by side, each with its
-own simulated portfolio starting at 10 USD, target 10,000 USD.
-None of them is proven to win; this is forward evidence
-collection, not financial advice.
+<div align="center">
 
-Since 2026-12-21 all seven versions use realistic Exness Standard
-broker rules, at the owner's choice:
+# 🥇 xauusd-paper-bot
 
-- Lot: target risk stays 20% of the version balance, but the
-  actual lot is the equivalent lot rounded down to 0.01 steps
-  with a 0.01 minimum (one gold lot is 100 ounces). At a 10 USD
-  balance every setup therefore takes 0.01 lot and the real risk
-  is far above 20%.
-- Stop loss: fixed 52.5 pips (1 pip = 0.10 price units, so 5.25)
-  for every version. Take profit keeps each family's
-  risk:reward: donchian, macd, daily, whale, and news-on-M15-AI
-  families 1:1.5 (7.875, 78.75 pips), bollinger 1:1 (5.25).
-  At 10 USD and 0.01 lot the stop loss risks 5.25 USD, 52.5% of
-  the balance, and is reached before stop-out.
-- Stop-out: a position is force-closed when the floating loss
-  plus costs reaches the version balance (Exness stop-out 0%).
-  Whichever of take profit, stop loss, stop-out, news pre-event
-  exit, or market close comes first decides; a candle touching
-  both an adverse and a favorable level counts as adverse.
-- Costs: spread 0.20 (observed by the owner) plus slippage 0.05
-  per side, 0.30 price units per round trip.
-- Dead versions: at balance zero a version stops recording new
-  setups and its messages stop. It is never reset silently; the
-  close report shows balance $0 and status habis.
-- Multiple simultaneous setups in one version each use the
-  balance before that trade in settlement order. That is a
-  simplification: a real account would share one equity pool
-  across open positions.
-- The m15_macd setup recorded earlier on 2026-12-21 keeps its
-  recorded ATR-based levels for settlement and hit notification;
-  history is not rewritten. The fixed stop applies to setups
-  recorded after the conversion. No version had settled trades
-  at conversion time, so every portfolio cleanly starts realistic
-  from 10 USD. Honest expectation: 10 USD versions will likely
-  die quickly, because one stop loss costs over half the balance
-  and the minimum lot cannot shrink.
-- Historical numbers in setup messages are the fixed-stop
-  backtest (2014-2023, costs 0.30) for raw families only. AI,
-  news, whale, and daily candidates have no fixed-stop backtest
-  yet and their messages say the old ATR-stop numbers do not
-  apply.
+*Seven gold trading strategies paper-trading side by side under realistic broker rules, so forward evidence decides which ones work.*
 
-Stale candles never become setups: on a market holiday the daily
-check reports the market as closed instead of reusing an earlier
-day's decision candle, and the hourly check stays silent when its
-newest closed candle is over an hour old, matching the M15/M30
-guard. When a setup's take profit, stop loss, or stop-out level
-is touched during the day, the 15-minute check sends one early
-notice per setup; the market close report stays the official
-result, with lot used, dollar profit, and balance per version.
+[![Python](https://img.shields.io/badge/Python-3.12-blue?style=flat-square)](https://www.python.org/)
+[![Node](https://img.shields.io/badge/Node-candle%20fetch-green?style=flat-square)](https://nodejs.org/)
+[![Data](https://img.shields.io/badge/Data-OANDA%20XAU%2FUSD%20via%20TradingView-orange?style=flat-square)](https://www.tradingview.com/)
+[![Paper only](https://img.shields.io/badge/Mode-paper%20only-red?style=flat-square)](#overview)
+[![Tests](https://img.shields.io/badge/Tests-69%20passing-brightgreen?style=flat-square)](#testing)
 
-## Versions
+[Overview](#overview) · [Features](#features) · [How It Works](#how-it-works) · [Getting Started](#getting-started) · [CLI Usage](#cli-usage) · [Project Structure](#project-structure) · [Testing](#testing) · [Limitations](#limitations)
 
-- H1: daily rules plus hourly meta-labeled candidates
-  (donchian, bollinger, macd, pooled), decision hours 08:00-18:00
-  broker-server time.
-- M30 and M15: raw donchian, bollinger, macd primaries, textbook
-  parameters. The control group.
-- M30-AI and M15-AI: the same primaries filtered by a meta-model
-  trained on that timeframe's own history, fixed thresholds
-  (donchian and macd 0.50, bollinger 0.55). The raw setup is always
-  recorded too, so raw against AI stays a clean comparison.
-- M15-AI + Berita: clone of M15-AI with a news-event filter,
-  pre-registered 2026-12-21. Entries are skipped from 15 minutes
-  before to 60 minutes after CPI/NFP/PCE-class releases and 15
-  minutes before to 90 minutes after FOMC decisions. An open
-  position is closed at the last candle close before an event
-  window starts, in this version only. The calendar lives in
-  events.json, curated from official schedules and refreshed
-  weekly; FOMC minutes are not a decision and never block. If
-  calendar coverage ends within three days, records are flagged
-  calendar_stale. Judging: expectancy, drawdown, and stops hit in
-  event windows against the unfiltered M15-AI twin on identical
-  setups. No verdict before 30 event windows or 200 setups.
-- Lawan Paus (H1): raw H1 donchian setups taken only against the
-  COT whale, pre-registered 2026-12-21. The whale is managed money
-  in gold futures (CFTC disaggregated COT). Net long and rising
-  versus four reports ago means only shorts; net short and falling
-  means only longs; otherwise no trade. A report is usable only
-  when its release date (report date plus three days) is strictly
-  before the setup's server date, and reports older than ten days
-  are stale: no trade, never a guessed direction. The old
-  ATR-stop backtest (+0.047R, 492 trades) does not apply under
-  the fixed stop and is not shown in messages. Judging: forward
-  expectancy, no verdict before 100 forward trades.
+</div>
 
-## Files
+---
 
-- bot.py: daily check and shared candle fetching.
-- hourly_bot.py: H1 hourly candidates and the whale version.
-- lower_bot.py: M15/M30 raw, AI, and news-filter versions.
-- news_filter.py and events.json: event windows and calendar.
-- cot_whale.py and cot_cache.json: COT fetch, cache, whale state.
-- hit_check.py: early TP/SL/stop-out touch notices for today's setups,
-  once each, tracked in hits_notified.json.
-- sizing.py: realistic lot, stop-out level, fixed levels,
-  version balances.
-- settle.py: market-close settlement and the seven-portfolio
-  report.
-- setups.jsonl and outcomes.jsonl: recorded setups and results,
-  kept out of git.
+> xauusd-paper-bot records intraday XAU/USD setups from seven strategy versions, settles each one at market close, and reports wins, losses, pips, and balance per version. Every version trades a simulated 10 USD portfolio toward 10,000 USD under realistic Exness Standard rules. It sends no orders and risks no money.
+
+## Overview
+
+Backtests flatter strategies: parameters get tuned on the same history that judges them, and the winners are usually luck. This project takes the opposite approach. Seven strategy versions run at the same time on live candles, each with its own simulated portfolio, and every setup is recorded before its outcome is known. The market close report settles trades in entry order and shows the balance each version actually earned or lost.
+
+The versions are deliberate comparisons, not seven bets on the same idea: raw textbook signals against AI-filtered ones, an AI version with a news-event filter against its unfiltered twin, and a version that only trades against large speculators in gold futures. Judging rules were frozen before the first setup, including minimum sample sizes, so a lucky week cannot be declared a verdict.
+
+This is not a signal service and not financial advice. No version is proven to win; collecting honest forward evidence is the entire point.
+
+> [!IMPORTANT]
+> Paper trading only. The bot never logs in to a broker, never places an order, and its setups are evidence records, not recommendations. At a 10 USD balance the 0.01 minimum lot makes one stop loss cost 5.25 USD, over half the balance, so versions can and do die quickly. That is the realistic outcome being measured, not a bug.
+
+## Features
+
+| Capability | Detail |
+|---|---|
+| Seven versions, one clock | H1, M30, M15, M30-AI, M15-AI, M15-AI + Berita (news filter), Lawan Paus (H1, against the COT whale) |
+| Realistic broker rules | 0.01 minimum lot, 0.01 steps, 20% target risk rounded down, stop-out at 0% equity, 0.30 price units of costs per round trip |
+| Fixed stop loss | 52.5 pips (5.25 price units) for every version; take profit 1:1.5, bollinger 1:1 |
+| Frozen judging rules | News version: no verdict before 30 event windows or 200 setups. Whale version: no verdict before 100 forward trades |
+| Stale-candle guard | On market holidays the bot reports the market closed instead of reusing an old decision candle |
+| Early hit notices | One notice per setup when take profit, stop loss, or stop-out is touched; the close report stays official |
+| Daily data collection | After each market close, closed M15/M30/H1/daily candles are appended to a live dataset, deduplicated by timestamp |
+| Round revival | A dead version can restart as a new round with fresh paper equity; earlier rounds stay recorded and counted |
+
+## How It Works
+
+| Layer | What it does |
+|---|---|
+| Candle fetch (`fetch_candles.js`) | OANDA:XAUUSD candles from TradingView, no login. This is the current data source |
+| Daily check (`bot.py`) | Two daily short rules plus an always-trading daily control, decided on the 14:00 broker-server candle |
+| Hourly check (`hourly_bot.py`) | H1 meta-labeled candidates (donchian, bollinger, macd, pooled) in liquid hours 08:00–18:00 server time, plus the whale version |
+| Lower timeframes (`lower_bot.py`) | M15/M30 raw primaries, the same primaries filtered by per-timeframe meta-models, and the news-filter clone |
+| News filter (`news_filter.py`) | Skips entries around CPI/NFP/PCE-class releases and FOMC decisions; closes open positions before an event window, in that version only |
+| Whale filter (`cot_whale.py`) | CFTC disaggregated COT managed-money positioning; trades only against a crowded, rising whale, never on stale reports |
+| Sizing (`sizing.py`) | Broker lot, stop-out level, fixed levels, and version balances from settled outcomes plus round deposits |
+| Settlement (`settle.py`) | Judges each setup against 15-minute candles: take profit, stop loss, stop-out, news exit, or market close, whichever comes first. A candle touching both sides counts as adverse |
+| Collection (`collect_data.py`) | Appends closed candles to a separate live dataset after market close, with an independent daily cross-check source |
+
+Frozen constants: start equity 10 USD, target 10,000 USD, risk fraction 0.20, minimum lot 0.01, lot step 0.01, fixed stop distance 5.25, cost 0.30 price units per round trip, meta-model thresholds 0.50 (donchian, macd) and 0.55 (bollinger).
+
+Historical backtest numbers shown in setup messages come from 2014–2023 research with the same fixed stop and costs, for raw families only. AI, news, whale, and daily candidates have no fixed-stop backtest yet, and their messages say so instead of quoting numbers that do not apply.
+
+Known dead ends stay out: scalping below M15, classic indicator families without a filter, and SMC/ICT patterns defined objectively all tested negative after costs in the research phase. They are not in this bot.
+
+## Getting Started
+
+Prerequisites:
+
+- Python 3.12
+- Node.js, for the candle fetcher
+- A scheduler (cron or equivalent) if the checks should run unattended
+
+Install:
+
+```bash
+git clone https://github.com/xline8/xauusd-paper-bot.git
+cd xauusd-paper-bot
+npm install
+python3 patch_proxy.py
+```
+
+A fresh clone starts from zero: recorded setups, outcomes, model files, and state files are kept out of git, so balances start at 10 USD per version and the AI versions need their meta-models trained before they can filter. The committed `events.json` calendar and `cot_cache.json` snapshot carry their own dates; refresh them before relying on the news or whale versions.
+
+First run, a single daily check:
+
+```bash
+python3 bot.py
+```
+
+## CLI Usage
+
+Daily setup check, prints the day's setup or reports none:
+
+```bash
+python3 bot.py
+```
+
+Hourly H1 check, silent unless a candidate fires:
+
+```bash
+python3 hourly_bot.py
+```
+
+<details>
+<summary>All entry points</summary>
+
+```bash
+python3 lower_bot.py     # M15/M30 raw, AI, and news-filter checks
+python3 hit_check.py     # early TP/SL/stop-out touch notices
+python3 settle.py        # market-close settlement and portfolio report
+python3 collect_data.py  # append closed candles to the live dataset
+```
+
+The hourly and lower-timeframe checks expect a Python environment with pandas, numpy, and lightgbm for the meta-models. Scheduling is external: the reference setup runs the daily check on weekday evenings, the hourly and 15-minute checks aligned to market hours, and settlement plus data collection after market close.
+
+</details>
+
+## Project Structure
+
+```text
+xauusd-paper-bot/
+├── bot.py                  # daily check, shared candle fetching
+├── hourly_bot.py           # H1 candidates and the whale version
+├── lower_bot.py            # M15/M30 raw, AI, news-filter versions
+├── hit_check.py            # early TP/SL/stop-out notices, once each
+├── settle.py               # market-close settlement and report
+├── sizing.py               # broker lot, stop-out, balances, deposits
+├── collect_data.py         # live dataset collection after close
+├── news_filter.py          # event windows for the news version
+├── events.json             # curated economic calendar
+├── cot_whale.py            # COT fetch and whale state
+├── cot_cache.json          # cached COT reports
+├── deposits.jsonl          # round revival deposits
+├── fetch_candles.js        # TradingView candle fetcher (Node)
+├── fetch_history.js        # historical candle fetch helper
+├── patch_proxy.py          # proxy patch for the Node fetcher
+├── train_lower_models.py   # trains M15/M30 meta-models
+├── test_*.py               # test suite, 69 tests
+├── package.json            # Node dependencies
+└── README.md
+```
+
+Recorded setups (`setups.jsonl`), outcomes (`outcomes.jsonl`), model files (`*.pkl`), and runtime state are generated locally and kept out of git.
+
+## Testing
+
+```bash
+python -m pytest -q
+```
+
+69 tests passing. The suite covers broker sizing and stop-out levels, settlement order and adverse-candle rules, stale-candle guards, hit notices firing once per setup, news and whale filter windows, and the lower-timeframe checks.
+
+## Limitations
+
+The candle source is an unofficial TradingView feed. If that path closes or changes, the bot stops receiving data until the fetcher is repaired or replaced; this is the project's largest longevity risk. Prices are OANDA quotes, not the owner's broker quotes, so spreads and fills differ slightly from a real Exness account.
+
+Simultaneous setups in one version each size against the balance before that trade in settlement order. A real account would share one equity pool across open positions, so combined floating loss is understated when several setups overlap.
+
+Meta-models were trained on history through 2023 and are not retrained automatically. If market character shifts, filter quality decays; the forward record is how that decay gets measured. The economic calendar is curated by hand from official schedules and goes stale if not refreshed; records are flagged when coverage runs low.
+
+Nothing here has been tested on Windows or macOS. The reference environment is Linux with an HTTP proxy, which `patch_proxy.py` exists to handle.
+
+## Contributing
+
+Keep changes small and one logical change per commit, with tests and documentation updated in the same commit. Any change to a frozen constant, threshold, or judging rule needs the reason recorded in the commit body, because silently moving a rule invalidates the forward evidence collected under it. The test suite must pass before anything is called done.
+
+## License
+
+No license file yet. All rights reserved by the owner until one is added.
+
+<div align="center">
+
+Paper trading research only. Not financial advice, not a signal service, and not affiliated with TradingView, OANDA, or Exness.
+
+[Back to Top](#top)
+
+</div>
