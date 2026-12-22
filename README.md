@@ -10,7 +10,7 @@
 [![Node](https://img.shields.io/badge/Node-candle%20fetch-green?style=flat-square)](https://nodejs.org/)
 [![Data](https://img.shields.io/badge/Data-OANDA%20XAU%2FUSD%20via%20TradingView-orange?style=flat-square)](https://www.tradingview.com/)
 [![Paper only](https://img.shields.io/badge/Mode-paper%20only-red?style=flat-square)](#overview)
-[![Tests](https://img.shields.io/badge/Tests-69%20passing-brightgreen?style=flat-square)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-80%20passing-brightgreen?style=flat-square)](#testing)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
 
 [Overview](#overview) · [Features](#features) · [How It Works](#how-it-works) · [Getting Started](#getting-started) · [CLI Usage](#cli-usage) · [Project Structure](#project-structure) · [Testing](#testing) · [Limitations](#limitations) · [Credits](#credits)
@@ -133,6 +133,9 @@ xauusd-paper-bot/
 ├── settle.py               # market-close settlement and report
 ├── loss_review.py          # weekly per-loss cause review
 ├── sizing.py               # broker lot, stop-out, balances, deposits
+├── messages.py             # renders every user-facing message
+├── strings_en.py           # English message catalog (data only)
+├── strings_id.py           # Indonesian message catalog (data only)
 ├── collect_data.py         # live dataset collection after close
 ├── news_filter.py          # event windows for the news version
 ├── events.json             # curated economic calendar
@@ -143,7 +146,7 @@ xauusd-paper-bot/
 ├── fetch_history.js        # historical candle fetch helper
 ├── patch_proxy.py          # proxy patch for the Node fetcher
 ├── train_lower_models.py   # trains M15/M30 meta-models
-├── test_*.py               # test suite, 77 tests
+├── test_*.py               # test suite, 80 tests
 ├── package.json            # Node dependencies
 └── README.md
 ```
@@ -156,7 +159,7 @@ Recorded setups (`setups.jsonl`), outcomes (`outcomes.jsonl`), model files (`*.p
 python -m pytest -q
 ```
 
-77 tests passing. The suite covers broker sizing and stop-out levels, settlement order and adverse-candle rules, loss-cause classification, stale-candle guards, hit notices firing once per setup, news and whale filter windows, and the lower-timeframe checks.
+80 tests passing. The suite covers broker sizing and stop-out levels, settlement order and adverse-candle rules, loss-cause classification, stale-candle guards, hit notices firing once per setup, news and whale filter windows, the lower-timeframe checks, and golden tests that pin the exact message wording in both languages.
 
 ## Limitations
 

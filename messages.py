@@ -15,7 +15,7 @@ import strings_en
 import strings_id
 from sizing import actual_lot, stop_out_price, version_of
 
-LANG = "id"
+LANG = "en"
 S = strings_id if LANG == "id" else strings_en
 
 
