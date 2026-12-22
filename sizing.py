@@ -117,6 +117,26 @@ def _outcome_pnl(outcome: dict, equity_before: float) -> float:
     return RISK_FRACTION * equity_before * outcome["r"]
 
 
+def load_deposits(version: str,
+                  deposits_path: Path | None = None) -> list[dict]:
+    """Round revival deposits for a version, oldest first.
+
+    A deposit restarts a dead version with fresh paper equity as a
+    new round; earlier rounds stay in outcomes.jsonl untouched.
+    """
+    path = deposits_path or ROOT / "deposits.jsonl"
+    try:
+        rows = [json.loads(line)
+                for line in path.read_text().splitlines()
+                if line.strip()]
+    except (OSError, ValueError):
+        return []
+    mine = [r for r in rows if r.get("version") == version]
+    mine.sort(key=lambda r: (r.get("server_day", ""),
+                             r.get("entry_time", 0)))
+    return mine
+
+
 def current_balance(version: str,
                     outcomes_path: Path | None = None) -> float:
     """Version balance from settled outcomes, $10 if unavailable.
@@ -136,9 +156,19 @@ def current_balance(version: str,
     mine.sort(key=lambda o: (o.get("server_day", ""),
                              o.get("entry_time", 0),
                              o.get("candidate", "")))
+    # Deposits apply in time order alongside trade outcomes; the
+    # pnl fallback only matters for pre-realistic outcomes.
+    timeline = sorted(
+        [(o.get("server_day", ""), o.get("entry_time", 0), "trade", o)
+         for o in mine]
+        + [(d.get("server_day", ""), d.get("entry_time", 0),
+            "deposit", d) for d in load_deposits(version)],
+        key=lambda item: (item[0], item[1]))
     equity = START_EQUITY
-    for outcome in mine:
-        equity = max(0.0, equity + _outcome_pnl(outcome, equity))
+    for _, _, kind, row in timeline:
+        amount = (float(row["amount_usd"]) if kind == "deposit"
+                  else _outcome_pnl(row, equity))
+        equity = max(0.0, equity + amount)
     return equity
 
 

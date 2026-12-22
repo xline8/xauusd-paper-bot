@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 from bot import fetch
 from sizing import (COST_PRICE, RISK_FRACTION, START_EQUITY,
                     VERSIONS, actual_lot, format_lot, format_money,
-                    stop_out_price, version_of)
+                    load_deposits, stop_out_price, version_of)
 
 ROOT = Path(__file__).resolve().parent
 SERVER_TZ = ZoneInfo("Europe/Bucharest")
@@ -208,20 +208,29 @@ def _pnl(outcome: dict, equity_before: float) -> float:
 
 
 def portfolio(outcomes: list[dict],
-              before_day: str | None = None) -> tuple[float, float]:
+              before_day: str | None = None,
+              version: str | None = None) -> tuple[float, float]:
     """Balance after every trade, and at a day's start.
 
     Dollar profit from the realistic lot is primary; older outcomes
     without it fall back to the 20% risk compounding. Trades settle
-    in entry order, balance never below zero.
+    in entry order, balance never below zero. Round revival
+    deposits add equity in time order but are not trades.
     """
     equity = START_EQUITY
     start_of_day = START_EQUITY
-    ordered = sorted(outcomes, key=lambda o: (
-        o["server_day"], o.get("entry_time", 0), o["candidate"]))
-    for outcome in ordered:
-        equity = max(0.0, equity + _pnl(outcome, equity))
-        if before_day and outcome["server_day"] < before_day:
+    deposits = load_deposits(version) if version else []
+    timeline = sorted(
+        [(o["server_day"], o.get("entry_time", 0), "trade", o)
+         for o in outcomes]
+        + [(d["server_day"], d.get("entry_time", 0), "deposit", d)
+           for d in deposits],
+        key=lambda item: (item[0], item[1]))
+    for day, _, kind, row in timeline:
+        amount = (float(row["amount_usd"]) if kind == "deposit"
+                  else _pnl(row, equity))
+        equity = max(0.0, equity + amount)
+        if before_day and day < before_day:
             start_of_day = equity
     return equity, start_of_day
 
@@ -294,7 +303,8 @@ def summarize(outcomes: list[dict], day: str, pending: int = 0) -> str:
         mine = [o for o in outcomes
                 if version_of(o["candidate"]) == version]
         today = [o for o in mine if o["server_day"] == day]
-        equity, start_of_day = portfolio(mine, before_day=day)
+        equity, start_of_day = portfolio(mine, before_day=day,
+                                         version=version)
         change = equity - start_of_day
         sign = "+" if change >= 0 else "-"
         today_pips = sum(pips(o) for o in today)
@@ -362,7 +372,7 @@ def main() -> int:
         calendar = load_calendar()
         balances = {v: portfolio(
             [o for o in outcomes
-             if version_of(o["candidate"]) == v])[0]
+             if version_of(o["candidate"]) == v], version=v)[0]
             for v in VERSIONS}
         new = []
         for trade in sorted(open_trades, key=lambda t: (
