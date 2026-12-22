@@ -1,6 +1,8 @@
-"""Explain why each losing paper trade lost, at market close.
+"""Explain why each losing paper trade lost, once a week.
 
-Runs after settle.py. Every loss of the closing day gets one
+Runs after settle.py at the end of the market week (the
+Saturday 04:05 WIB report, covering Monday to Friday server
+days). Every loss of that week gets one
 plain-language cause from the candle path: wrong direction,
 fighting the day's move, a stop that was hit before price later
 reached the target, a near-target reversal, or a stop-out caused
@@ -19,7 +21,7 @@ from __future__ import annotations
 import json
 import sys
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -212,24 +214,31 @@ def _event_key(review: dict) -> tuple:
             review["direction"], round(review["entry"], 1))
 
 
-def format_reviews(today: list[dict], history: list[dict]) -> str:
-    lines = ["Why today's losing trades lost (paper):"]
-    if not today:
-        lines.append("No losing trades today, so there is nothing "
-                     "to review.")
+def format_reviews(week: list[dict], history: list[dict]) -> str:
+    lines = ["Weekly review of losing trades (paper):"]
+    if not week:
+        lines.append("No losing trades this week, so there is "
+                     "nothing to review.")
     groups: dict[tuple, list[dict]] = {}
-    for review in today:
-        key = (review["direction"], round(review["entry"], 2),
+    for review in week:
+        key = (review["server_day"], review["direction"],
+               round(review["entry"], 2),
                review["exit_reason"], round(review["exit"], 2),
                review["category"])
         groups.setdefault(key, []).append(review)
     for group in groups.values():
         first = group[0]
         names = ", ".join(
-            f"version {r['version']} {r['candidate']}" for r in group)
+            f"version {r['version']} {r['candidate']}"
+            for r in group)
         total = sum(r["pnl_usd"] or 0 for r in group)
+        day = date.fromisoformat(first["server_day"])
+        day_name = ["Monday", "Tuesday", "Wednesday",
+                    "Thursday", "Friday", "Saturday",
+                    "Sunday"][day.weekday()]
         lines.append(
-            f"- {names}: {first['direction']} entry "
+            f"- {day_name} {day:%d-%m}: {names}: "
+            f"{first['direction']} entry "
             f"{first['entry']:.2f}, lost {_money(total)}. "
             f"Cause: {_explain(first)}")
         if len(group) > 1:
@@ -265,16 +274,32 @@ def format_reviews(today: list[dict], history: list[dict]) -> str:
                 "comparison, and ask the owner before the "
                 "improved version starts.")
     lines.append(
-        "Update rule: a strategy is not changed tonight just "
-        "because it lost today, since flipping direction to "
-        "follow yesterday usually chases a move that already "
-        "happened. Every loss is recorded and its cause "
-        "counted. When one cause repeats in at least 10 unique "
-        "events, at least 40% of all unique losing events, "
-        "with at least 20 unique losing events in total, that "
-        "cause earns a separate improved paper version while "
-        "the old version keeps running as the comparison.")
+        "Update rule: a strategy is not changed this week "
+        "just because it lost this week, since flipping "
+        "direction to follow last week usually chases a move "
+        "that already happened. Every loss is recorded and "
+        "its cause counted. When one cause repeats in at "
+        "least 10 unique events, at least 40% of all unique "
+        "losing events, with at least 20 unique losing events "
+        "in total, that cause earns a separate improved paper "
+        "version while the old version keeps running as the "
+        "comparison.")
     return "\n".join(lines)
+
+
+def week_window(close_day: date) -> tuple[str, str]:
+    """Monday and Friday of the last completed market week.
+
+    The Saturday report settles Friday, so close_day is that
+    Friday. A midweek run points at the previous completed
+    week instead of reviewing a half-finished one.
+    """
+    if close_day.weekday() >= 4:
+        friday = close_day - timedelta(days=close_day.weekday() - 4)
+    else:
+        friday = close_day - timedelta(days=close_day.weekday() + 3)
+    monday = friday - timedelta(days=4)
+    return str(monday), str(friday)
 
 
 def _read_jsonl(path: Path) -> list[dict]:
@@ -289,15 +314,19 @@ def main() -> int:
     close_day = server_now.date()
     if server_now.hour < 23:
         close_day -= timedelta(days=1)
-    day = str(close_day)
+    monday, friday = week_window(close_day)
 
     outcomes = _read_jsonl(ROOT / "outcomes.jsonl")
-    losses = [o for o in outcomes if o["server_day"] == day
+    losses = [o for o in outcomes
+              if monday <= o["server_day"] <= friday
               and (o.get("pnl_usd") or 0) < 0]
     history = _read_jsonl(ROOT / "loss_reviews.jsonl")
     known = {r["key"] for r in history}
-    today = [r for r in history if r["server_day"] == day]
     missing = [o for o in losses if o["key"] not in known]
+    if close_day.weekday() < 4 and not missing:
+        print("The next weekly loss review is at the end of "
+              "the market week, in the Saturday report.")
+        return 0
     if missing:
         from bot import fetch
         candles = fetch("15", 1000)
@@ -309,11 +338,11 @@ def main() -> int:
             for review in new:
                 handle.write(json.dumps(review) + "\n")
         history += new
-        today += new
-    today.sort(key=lambda r: (r["entry_time"], r["candidate"]))
-    print(format_reviews(today, history))
+    week = [r for r in history
+            if monday <= r["server_day"] <= friday]
+    week.sort(key=lambda r: (r["entry_time"], r["candidate"]))
+    print(format_reviews(week, history))
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

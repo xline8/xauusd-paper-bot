@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from loss_review import format_reviews, review_loss
+from loss_review import format_reviews, review_loss, week_window
 
 SERVER = ZoneInfo("Europe/Bucharest")
 DAY = "2026-12-22"
@@ -102,11 +102,27 @@ class FormatReviewsTest(unittest.TestCase):
         self.assertIn("m15_donchian", text)
         self.assertIn("meta_donchian", text)
         self.assertIn("1 event", text)
-        self.assertIn("not changed tonight", text)
+        self.assertIn("not changed this week", text)
+        self.assertIn("Weekly review", text)
 
     def test_no_losses(self):
         text = format_reviews([], [])
-        self.assertIn("No losing trades", text)
+        self.assertIn("No losing trades this week", text)
+
+
+class WeekWindowTest(unittest.TestCase):
+    def test_friday_close_covers_monday_to_friday(self):
+        from datetime import date
+        self.assertEqual(week_window(date(2026, 12, 25)),
+                         ("2026-12-21", "2026-12-25"))
+
+    def test_midweek_points_at_last_completed_week(self):
+        from datetime import date
+        # Wednesday 23 Dec: the last completed market week ended
+        # Friday 18 Dec, so a catch-up run reviews that week,
+        # never the half-finished current one.
+        self.assertEqual(week_window(date(2026, 12, 23)),
+                         ("2026-12-14", "2026-12-18"))
 
 
 if __name__ == "__main__":

@@ -43,7 +43,7 @@ This is not a signal service and not financial advice. No version is proven to w
 | Frozen judging rules | News version: no verdict before 30 event windows or 200 setups. Whale version: no verdict before 100 forward trades |
 | Stale-candle guard | On market holidays the bot reports the market closed instead of reusing an old decision candle |
 | Early hit notices | One notice per setup when take profit, stop loss, or stop-out is touched; the close report stays official |
-| Loss review | At each market close every losing trade gets a plain-language cause from its candle path, and recurring causes accumulate across days |
+| Loss review | At the end of each market week every losing trade of that week gets a plain-language cause from its candle path, and recurring causes accumulate across weeks |
 | Daily data collection | After each market close, closed M15/M30/H1/daily candles are appended to a live dataset, deduplicated by timestamp |
 | Round revival | A dead version can restart as a new round with fresh paper equity; earlier rounds stay recorded and counted |
 
@@ -114,7 +114,7 @@ python3 hourly_bot.py
 python3 lower_bot.py     # M15/M30 raw, AI, and news-filter checks
 python3 hit_check.py     # early TP/SL/stop-out touch notices
 python3 settle.py        # market-close settlement and portfolio report
-python3 loss_review.py   # why each losing trade lost, after settlement
+python3 loss_review.py   # weekly review of why losing trades lost
 python3 collect_data.py  # append closed candles to the live dataset
 ```
 
@@ -131,7 +131,7 @@ xauusd-paper-bot/
 ├── lower_bot.py            # M15/M30 raw, AI, news-filter versions
 ├── hit_check.py            # early TP/SL/stop-out notices, once each
 ├── settle.py               # market-close settlement and report
-├── loss_review.py          # per-loss cause review at market close
+├── loss_review.py          # weekly per-loss cause review
 ├── sizing.py               # broker lot, stop-out, balances, deposits
 ├── collect_data.py         # live dataset collection after close
 ├── news_filter.py          # event windows for the news version
@@ -143,7 +143,7 @@ xauusd-paper-bot/
 ├── fetch_history.js        # historical candle fetch helper
 ├── patch_proxy.py          # proxy patch for the Node fetcher
 ├── train_lower_models.py   # trains M15/M30 meta-models
-├── test_*.py               # test suite, 75 tests
+├── test_*.py               # test suite, 77 tests
 ├── package.json            # Node dependencies
 └── README.md
 ```
@@ -156,7 +156,7 @@ Recorded setups (`setups.jsonl`), outcomes (`outcomes.jsonl`), model files (`*.p
 python -m pytest -q
 ```
 
-75 tests passing. The suite covers broker sizing and stop-out levels, settlement order and adverse-candle rules, loss-cause classification, stale-candle guards, hit notices firing once per setup, news and whale filter windows, and the lower-timeframe checks.
+77 tests passing. The suite covers broker sizing and stop-out levels, settlement order and adverse-candle rules, loss-cause classification, stale-candle guards, hit notices firing once per setup, news and whale filter windows, and the lower-timeframe checks.
 
 ## Limitations
 
