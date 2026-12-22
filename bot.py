@@ -34,9 +34,9 @@ THRESHOLDS = {
 SL_ATR, TP_ATR = 1.0, 1.5
 # Old ATR-stop backtest numbers no longer apply under the fixed
 # 52.5 pip stop; messages say so instead of showing them.
-FIXED_SL_NOTE = ("SL tetap 52,5 pips, belum ada backtest untuk "
-                 "jarak ini pada kandidat ini, angka historis "
-                 "lama tidak berlaku")
+FIXED_SL_NOTE = ("Fixed 52.5 pip stop loss; this candidate has "
+                 "no backtest at this distance yet, so older "
+                 "historical numbers do not apply")
 
 
 def fetch(timeframe: str, range_: int) -> list[dict]:
@@ -148,51 +148,53 @@ def evaluate(hourly: list[dict], daily: list[dict],
 def format_message(record: dict,
                    balance: float | None = None) -> str:
     if record["status"] == "stale_decision_candle":
-        return ("XAU/USD: market tampaknya tutup hari ini (candle "
-                "keputusan terakhir dari "
-                f"{record['decision_day_server']}), jadi tidak ada "
-                "setup hari ini. (Mode paper, strategi belum "
-                "terbukti.)")
+        return ("XAU/USD: the market appears closed today (last "
+                "decision candle from "
+                f"{record['decision_day_server']}), so there is no "
+                "setup today. (Paper mode; the strategy is not "
+                "proven.)")
     if balance is None:
         balance = current_balance("H1")
     daily = record.get("daily_always")
     daily_text = ""
     if daily:
         daily_text = (
-            f"\n\nSETUP HARIAN XAU/USD {daily['direction']} (paper, "
-            "kandidat kontrol)\n"
-            "Aturan: selalu trade melawan arah kemarin\n"
+            f"\n\nDAILY XAU/USD SETUP {daily['direction']} (paper, "
+            "control candidate)\n"
+            "Rule: always trade against yesterday's direction\n"
             f"{FIXED_SL_NOTE}\n"
-            f"Entry sekitar: {daily['entry']}\n"
+            f"Entry around: {daily['entry']}\n"
             f"Stop loss: {daily['stop_loss']}\n"
             f"Take profit: {daily['take_profit']}\n"
             + lot_line(balance, daily["entry"], daily["stop_loss"],
                        1 if daily["direction"] == "LONG" else -1))
     if record["status"] != "setup":
         return (f"XAU/USD {record.get('decision_day_server', '')}: "
-                "tidak ada setup dari aturan selektif hari ini. "
-                "(Mode paper, strategi belum terbukti.)" + daily_text)
+                "no setup from the selective rules today. "
+                "(Paper mode; the strategy is not proven.)"
+                + daily_text)
     rules = ", ".join(record["rules_fired"])
     confidence = FIXED_SL_NOTE
     if len(record["rules_fired"]) > 1:
-        confidence += ("\nDua aturan terpicu bersamaan: sinyal "
-                       "lebih kuat dari biasanya, tapi belum "
-                       "terukur terpisah di backtest")
+        confidence += ("\nBoth rules fired together: a stronger "
+                       "signal than usual, but not measured "
+                       "separately in the backtest")
     return (
         f"SETUP XAU/USD {record['direction']} (paper)\n"
-        f"Aturan terpicu: {rules}\n"
+        f"Rules fired: {rules}\n"
         f"{confidence}\n"
-        f"Zona entry: {record['entry_zone'][0]}–{record['entry_zone'][1]}\n"
+        f"Entry zone: {record['entry_zone'][0]}–{record['entry_zone'][1]}\n"
         f"Stop loss: {record['stop_loss']}\n"
         f"Take profit: {record['take_profit']}\n"
         + lot_line(balance,
                    sum(record["entry_zone"]) / 2,
                    record["stop_loss"], -1) + "\n"
         f"Risk:reward 1:{record['risk_reward']}\n"
-        f"Berlaku sampai: {record['valid_until']}\n"
-        f"Invalidasi: {record['invalidation']}\n"
-        "Catatan: strategi belum terbukti menang; ini pengumpulan "
-        "bukti forward, bukan saran keuangan." + daily_text)
+        f"Valid until: {record['valid_until']}\n"
+        f"Invalidation: {record['invalidation']}\n"
+        "Note: the strategy is not proven to win; this is "
+        "forward evidence collection, not financial advice."
+        + daily_text)
 
 
 def main() -> int:

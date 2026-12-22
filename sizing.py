@@ -28,15 +28,15 @@ FIXED_SL_DISTANCE = 5.25
 FAMILY_RR = {"donchian": 1.5, "macd": 1.5, "bollinger": 1.0}
 
 VERSIONS = ("H1", "M30", "M15", "M30-AI", "M15-AI",
-            "M15-AI + Berita", "Lawan Paus (H1)")
+            "M15-AI + News", "Whale Fade (H1)")
 
 
 def version_of(candidate: str) -> str:
     """Each version keeps its own simulated portfolio."""
     if candidate.startswith("m15_news_"):
-        return "M15-AI + Berita"
+        return "M15-AI + News"
     if candidate.startswith("whale_fade_"):
-        return "Lawan Paus (H1)"
+        return "Whale Fade (H1)"
     if candidate.startswith("m15_ai_"):
         return "M15-AI"
     if candidate.startswith("m30_ai_"):
@@ -82,17 +82,15 @@ def fixed_levels(entry: float, direction: int,
 
 
 def format_money(value: float) -> str:
-    return f"${value:,.2f}".replace(",", "X").replace(".", ",") \
-        .replace("X", ".")
+    return f"${value:,.2f}"
 
 
 def format_lot(lot: float) -> str:
-    text = f"{lot:.2f}"
-    return text.replace(".", ",")
+    return f"{lot:.2f}"
 
 
 def _num(value: float) -> str:
-    return f"{value:.2f}".replace(".", ",")
+    return f"{value:.2f}"
 
 
 def lot_line(balance: float, entry: float, stop_loss: float,
@@ -102,12 +100,12 @@ def lot_line(balance: float, entry: float, stop_loss: float,
     risk_dollars = distance * lot * 100
     risk_pct = risk_dollars / balance * 100 if balance > 0 else 0
     line = (f"Lot: {format_lot(lot)} lot "
-            f"(risiko sampai stop loss {format_money(risk_dollars)}, "
-            f"{math.floor(risk_pct + 0.5):.0f}% saldo; saldo habis "
-            "bila harga melawan "
-            f"sampai {_num(stop_out_price(balance, lot, entry, direction))})")
+            f"(risk to stop loss {format_money(risk_dollars)}, "
+            f"{math.floor(risk_pct + 0.5):.0f}% of balance; the "
+            "balance is wiped out if price moves against the "
+            f"position to {_num(stop_out_price(balance, lot, entry, direction))})")
     if risk_dollars < balance:
-        line += ", stop loss tercapai sebelum saldo habis"
+        line += ", stop loss is reached before the balance runs out"
     return line
 
 

@@ -7,13 +7,13 @@ from lower_bot import format_message
 from news_filter import blocking_event, calendar_stale, news_record
 from settle import settle_trade, summarize, version_of
 
-WIB = ZoneInfo("Asia/Jakarta")
+JAKARTA = ZoneInfo("Asia/Jakarta")
 SERVER = ZoneInfo("Europe/Bucharest")
 
 
-def wib_ts(day, hour, minute=0):
+def jakarta_ts(day, hour, minute=0):
     return int(datetime.fromisoformat(f"{day}T{hour:02d}:{minute:02d}")
-               .replace(tzinfo=WIB).timestamp())
+               .replace(tzinfo=JAKARTA).timestamp())
 
 
 CALENDAR = {
@@ -38,18 +38,18 @@ AI_RECORD = {"candidate": "m15_ai_donchian", "timeframe": "15m_ai",
 
 class NewsFilterTest(unittest.TestCase):
     def test_entry_inside_release_window_blocked(self):
-        # 23 Dec 20:30 WIB release: skip 20:15 to 21:30 WIB.
+        # 23 Dec 20:30 Jakarta release: skip 20:15 to 21:30 Jakarta.
         self.assertIsNotNone(blocking_event(
-            CALENDAR, wib_ts("2026-12-23", 20, 20)))
+            CALENDAR, jakarta_ts("2026-12-23", 20, 20)))
         self.assertIsNotNone(blocking_event(
-            CALENDAR, wib_ts("2026-12-23", 21, 30)))
+            CALENDAR, jakarta_ts("2026-12-23", 21, 30)))
         self.assertIsNone(blocking_event(
-            CALENDAR, wib_ts("2026-12-23", 20, 14)))
+            CALENDAR, jakarta_ts("2026-12-23", 20, 14)))
         self.assertIsNone(blocking_event(
-            CALENDAR, wib_ts("2026-12-23", 21, 31)))
+            CALENDAR, jakarta_ts("2026-12-23", 21, 31)))
 
     def test_fomc_window_longer_and_minutes_excluded(self):
-        # FOMC 23 Dec 19:00 UTC = 02:00 WIB next day, skip to +90 min.
+        # FOMC 23 Dec 19:00 UTC = 02:00 Jakarta next day, skip +90 min.
         fomc = int(datetime(2026, 12, 23, 19, 0,
                             tzinfo=timezone.utc).timestamp())
         self.assertIsNotNone(blocking_event(CALENDAR, fomc + 90 * 60))
@@ -59,27 +59,27 @@ class NewsFilterTest(unittest.TestCase):
         self.assertIsNone(blocking_event(CALENDAR, minutes))
 
     def test_news_record_and_stale_flag(self):
-        entry = wib_ts("2026-12-23", 18, 0)
+        entry = jakarta_ts("2026-12-23", 18, 0)
         record = news_record(AI_RECORD, CALENDAR, entry)
         self.assertEqual(record["candidate"], "m15_news_donchian")
         self.assertEqual(record["timeframe"], "15m_news")
         self.assertNotIn("calendar_stale", record)
         self.assertIn("PCE", record["next_event_name"])
         blocked = news_record(AI_RECORD, CALENDAR,
-                              wib_ts("2026-12-23", 20, 20))
+                              jakarta_ts("2026-12-23", 20, 20))
         self.assertIsNone(blocked)
         self.assertTrue(calendar_stale(
-            CALENDAR, wib_ts("2026-12-30", 12, 0)))
+            CALENDAR, jakarta_ts("2026-12-30", 12, 0)))
         self.assertFalse(calendar_stale(
-            CALENDAR, wib_ts("2026-12-21", 12, 0)))
+            CALENDAR, jakarta_ts("2026-12-21", 12, 0)))
 
-    def test_news_message_names_next_event_wib(self):
+    def test_news_message_names_next_event_utc(self):
         record = news_record(AI_RECORD, CALENDAR,
-                             wib_ts("2026-12-23", 18, 0))
+                             jakarta_ts("2026-12-23", 18, 0))
         text = format_message(record)
-        self.assertIn("versi M15-AI + Berita", text)
-        self.assertIn("lolos saringan berita", text)
-        self.assertIn("20:30 WIB", text)
+        self.assertIn("M15-AI + News version", text)
+        self.assertIn("passed the news filter", text)
+        self.assertIn("13:30 UTC", text)
 
 
 def server_ts(day, hour, minute=0):
@@ -117,13 +117,13 @@ class NewsSettleTest(unittest.TestCase):
 
     def test_versions_separate(self):
         self.assertEqual(version_of("m15_news_donchian"),
-                         "M15-AI + Berita")
+                         "M15-AI + News")
         self.assertEqual(version_of("whale_fade_donchian"),
-                         "Lawan Paus (H1)")
+                         "Whale Fade (H1)")
         self.assertEqual(version_of("m15_ai_donchian"), "M15-AI")
         text = summarize([], "2026-12-21")
-        self.assertIn("Versi M15-AI + Berita", text)
-        self.assertIn("Versi Lawan Paus (H1)", text)
+        self.assertIn("M15-AI + News version", text)
+        self.assertIn("Whale Fade (H1) version", text)
 
 
 def cot_row(day, long_pos, short_pos):

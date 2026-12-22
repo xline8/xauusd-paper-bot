@@ -28,7 +28,7 @@ class DailyStaleTest(unittest.TestCase):
         record = evaluate(hourly, daily_bars(), now=now)
         self.assertEqual(record["status"], "stale_decision_candle")
         self.assertNotIn("daily_always", record)
-        self.assertIn("tidak ada setup", format_message(record))
+        self.assertIn("there is no setup today", format_message(record))
 
     def test_same_day_candle_still_evaluates(self):
         hourly = [{"time": server_ts("2026-12-21", 14), "open": 100.0,

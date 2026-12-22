@@ -74,7 +74,7 @@ def detect_hit(trade: dict, candles: list[dict],
 
 
 def _num(value: float, digits: int = 2) -> str:
-    return f"{value:.{digits}f}".replace(".", ",")
+    return f"{value:.{digits}f}"
 
 
 def format_hit(trade: dict, kind: str, both: bool, balance: float) -> str:
@@ -90,21 +90,23 @@ def format_hit(trade: dict, kind: str, both: bool, balance: float) -> str:
     dollars = trade["direction"] * (level - trade["entry"]) \
         * lot * 100 - COST_PRICE * lot * 100
     name = {"TP": "take profit", "SL": "stop loss",
-            "SO": "stop out (saldo habis, posisi ditutup paksa)"}[kind]
+            "SO": "stop-out (balance wiped out, position "
+                  "force-closed)"}[kind]
     direction = "LONG" if trade["direction"] == 1 else "SHORT"
     sign = "+" if dollars >= 0 else "-"
     lines = [
-        f"Setup versi {version_of(trade['candidate'])} kena {name} "
-        f"(paper)",
-        f"Kandidat: {trade['candidate']} {direction}, "
+        f"{version_of(trade['candidate'])} version setup hit "
+        f"{name} (paper)",
+        f"Candidate: {trade['candidate']} {direction}, "
         f"entry {_num(trade['entry'])}, {name} {_num(level)}",
-        f"Hasil kira-kira: {pips:+.0f} pips, {_num(result_r)}R, "
+        f"Approximate result: {pips:+.0f} pips, "
+        f"{_num(result_r)}R, "
         f"{sign}{format_money(abs(dollars))}",
     ]
     if both:
-        lines.append("Satu candle menyentuh TP dan level rugi "
-                     "sekaligus, dihitung kena level rugi seperti "
-                     "penilaian resmi.")
+        lines.append("One candle touched both take profit and "
+                     "the adverse level; counted as the adverse "
+                     "level, matching official settlement.")
     return "\n".join(lines)
 
 
@@ -133,7 +135,8 @@ def check(setups_path: Path, state_path: Path, candles: list[dict],
         return None
     save_state(state_path, notified)
     return ("\n\n".join(blocks)
-            + "\nHasil resmi tetap di laporan market close 04:05 WIB.")
+            + "\nThe official result is in the market close "
+              "report.")
 
 
 def main() -> None:

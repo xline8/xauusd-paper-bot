@@ -18,14 +18,14 @@ class EquivalentLotTest(unittest.TestCase):
     def test_line_shows_minimum_lot_real_risk(self):
         line = lot_line(10.0, entry=3650.0, stop_loss=3670.0,
                         direction=-1)
-        self.assertIn("Lot: 0,01 lot", line)
-        self.assertIn("risiko sampai stop loss $20,00", line)
-        self.assertIn("200% saldo", line)
+        self.assertIn("Lot: 0.01 lot", line)
+        self.assertIn("risk to stop loss $20.00", line)
+        self.assertIn("200% of balance", line)
 
     def test_line_scales_with_balance(self):
         line = lot_line(1000.0, entry=3650.0, stop_loss=3630.0,
                         direction=1)
-        self.assertIn("Lot: 0,10 lot", line)
+        self.assertIn("Lot: 0.10 lot", line)
 
 
 class CurrentBalanceTest(unittest.TestCase):
@@ -62,9 +62,9 @@ class VersionOfTest(unittest.TestCase):
         self.assertEqual(version_of("meta_donchian"), "H1")
         self.assertEqual(version_of("daily_always_reversion"), "H1")
         self.assertEqual(version_of("m15_news_macd"),
-                         "M15-AI + Berita")
+                         "M15-AI + News")
         self.assertEqual(version_of("whale_fade_donchian"),
-                         "Lawan Paus (H1)")
+                         "Whale Fade (H1)")
 
 
 class MessageLotLineTest(unittest.TestCase):
@@ -83,7 +83,7 @@ class MessageLotLineTest(unittest.TestCase):
                 "stop_loss": 3630.0, "take_profit": 3680.0},
         }
         text = format_message(record, balance=10.0)
-        self.assertEqual(text.count("Lot: 0,01 lot"), 2)
+        self.assertEqual(text.count("Lot: 0.01 lot"), 2)
 
     def test_lower_message_has_lot_line(self):
         from lower_bot import format_message
@@ -94,7 +94,7 @@ class MessageLotLineTest(unittest.TestCase):
             "model_probability": 0.6,
         }
         text = format_message(record, balance=10.0)
-        self.assertIn("Lot: 0,01 lot", text)
+        self.assertIn("Lot: 0.01 lot", text)
 
     def test_whale_message_has_lot_line(self):
         from hourly_bot import format_whale_message
@@ -105,7 +105,7 @@ class MessageLotLineTest(unittest.TestCase):
             "cot_change_4w": 5499, "whale_direction": 1,
         }
         text = format_whale_message(record, balance=10.0)
-        self.assertIn("Lot: 0,01 lot", text)
+        self.assertIn("Lot: 0.01 lot", text)
 
 
 class ReportLotTest(unittest.TestCase):
@@ -117,7 +117,7 @@ class ReportLotTest(unittest.TestCase):
             "stop_loss": 3630.0, "entry_time": 1, "r": 1.5,
         }]
         text = summarize(outcomes, "2026-12-21")
-        self.assertIn("Lot hari ini: 0,01 lot", text)
+        self.assertIn("Lot today: 0.01 lot", text)
 
     def test_report_shows_range_when_distances_differ(self):
         from settle import summarize
@@ -131,12 +131,12 @@ class ReportLotTest(unittest.TestCase):
         ]
         text = summarize(outcomes, "2026-12-21")
         # Both trades take the 0.01 broker minimum at this balance.
-        self.assertIn("Lot hari ini: 0,01 lot", text)
+        self.assertIn("Lot today: 0.01 lot", text)
 
     def test_report_without_trades_has_no_lot_line(self):
         from settle import summarize
         text = summarize([], "2026-12-21")
-        self.assertNotIn("Lot hari ini", text)
+        self.assertNotIn("Lot today", text)
 
 
 if __name__ == "__main__":

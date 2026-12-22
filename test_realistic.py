@@ -52,16 +52,16 @@ class FixedLevelsTest(unittest.TestCase):
 class LotLineTest(unittest.TestCase):
     def test_line_states_real_risk_and_stop_out(self):
         line = lot_line(10.0, 3659.06, 3709.15, -1)
-        self.assertIn("Lot: 0,01 lot", line)
-        self.assertIn("risiko sampai stop loss $50,09", line)
-        self.assertIn("501% saldo", line)
-        self.assertIn("3668,76", line)
+        self.assertIn("Lot: 0.01 lot", line)
+        self.assertIn("risk to stop loss $50.09", line)
+        self.assertIn("501% of balance", line)
+        self.assertIn("3668.76", line)
 
     def test_fixed_sl_reached_before_stop_out(self):
         line = lot_line(10.0, 3650.0, 3655.25, -1)
-        self.assertIn("risiko sampai stop loss $5,25", line)
-        self.assertIn("53% saldo", line)
-        self.assertIn("stop loss tercapai sebelum saldo habis", line)
+        self.assertIn("risk to stop loss $5.25", line)
+        self.assertIn("53% of balance", line)
+        self.assertIn("stop loss is reached before the balance runs out", line)
 
 
 class MessageHonestyTest(unittest.TestCase):
@@ -73,14 +73,14 @@ class MessageHonestyTest(unittest.TestCase):
             "stop_loss": 3655.25, "take_profit": 3642.125,
         }
         text = format_message(record, balance=10.0)
-        self.assertIn("SL tetap 52,5 pips", text)
-        self.assertIn("menang 41,8% dari 4610 trade", text)
-        self.assertNotIn("44,9%", text)
+        self.assertIn("Fixed 52.5 pip stop loss", text)
+        self.assertIn("won 41.8% of 4610 backtest trades", text)
+        self.assertNotIn("44.9%", text)
         ai = {**record, "candidate": "m15_ai_macd",
               "timeframe": "15m_ai", "model_probability": 0.6}
         ai_text = format_message(ai, balance=10.0)
-        self.assertIn("angka historis lama tidak berlaku", ai_text)
-        self.assertIn("Lot: 0,01 lot", text)
+        self.assertIn("older historical numbers do not apply", ai_text)
+        self.assertIn("Lot: 0.01 lot", text)
 
 
 if __name__ == "__main__":
@@ -113,7 +113,7 @@ class DeadVersionTest(unittest.TestCase):
             "exit_reason": "stop_out",
         }]
         text = summarize(outcomes, "2026-12-21")
-        self.assertIn("Lot hari ini: 0,01 lot", text)
-        self.assertIn("hasil hari ini -$10,00", text)
-        self.assertIn("Status: habis", text)
-        self.assertIn("spread 0,20", text)
+        self.assertIn("Lot today: 0.01 lot", text)
+        self.assertIn("result today -$10.00", text)
+        self.assertIn("Status: exhausted", text)
+        self.assertIn("0.20 spread", text)

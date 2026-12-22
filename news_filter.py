@@ -1,4 +1,4 @@
-"""News-event filter for the M15-AI + Berita paper version.
+"""News-event filter for the M15-AI + News paper version.
 
 High-impact US releases are volatility events, not direction events:
 the first hour moves several times the normal range and stops at a

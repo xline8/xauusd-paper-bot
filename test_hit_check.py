@@ -71,7 +71,7 @@ def test_notify_once_only(tmp_path):
     candles = [{"time": 1797834600, "open": 3659.0, "high": 3660.0,
                 "low": 3580.0, "close": 3585.0, "volume": 1}]
     first = check(setups, state, candles, NOW)
-    assert first is not None and "kena take profit" in first
+    assert first is not None and "hit take profit" in first
     assert check(setups, state, candles, NOW) is None
 
 
@@ -87,13 +87,13 @@ def test_backdated_record_never_notifies(tmp_path):
 
 def test_corrupt_state_falls_back_to_empty(tmp_path):
     state = tmp_path / "hits_notified.json"
-    state.write_text("{bukan json")
+    state.write_text("{not json")
     assert load_state(state) == set()
 
 
 def test_message_numbers_use_decimal_commas():
     text = format_hit(trade(-1), "TP", False, balance=10.0)
-    assert "versi M15" in text
+    assert "M15 version" in text
     assert "+750 pips" in text
-    assert "1,49R" in text
-    assert "+$74,70" in text
+    assert "1.49R" in text
+    assert "+$74.70" in text

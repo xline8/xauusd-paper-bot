@@ -85,20 +85,21 @@ def collect_xaus_daily() -> str:
         for point in points:
             writer.writerow([point["d"], point["c"], point.get("h"),
                              point.get("l"), "xaus.com"])
-    return (f"xaus harian: {len(points)} hari, "
-            f"{points[0]['d']} s.d. {points[-1]['d']}")
+    return (f"xaus daily: {len(points)} days, "
+            f"{points[0]['d']} to {points[-1]['d']}")
 
 
 def main() -> int:
     for timeframe, filename in TIMEFRAMES.items():
         result = collect(timeframe, filename)
-        print(f"{result['timeframe']}: +{result['added']} candle baru, "
-              f"total {result['total']}, "
-              f"{result['from']:%Y-%m-%d} s.d. {result['to']:%Y-%m-%d %H:%M} UTC")
+        print(f"{result['timeframe']}: +{result['added']} new "
+              f"candles, total {result['total']}, "
+              f"{result['from']:%Y-%m-%d} to "
+              f"{result['to']:%Y-%m-%d %H:%M} UTC")
     try:
         print(collect_xaus_daily())
     except Exception as error:  # cross-check source is optional
-        print(f"xaus harian gagal (sumber pembanding): {error}")
+        print(f"xaus daily failed (cross-check source): {error}")
     return 0
 
 

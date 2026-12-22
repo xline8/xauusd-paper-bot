@@ -159,22 +159,22 @@ class SummarizeTest(unittest.TestCase):
                     exit_price=115.0, entry_time=4),
         ]
         text = summarize(outcomes, "2026-12-21", pending=1)
-        self.assertIn("Versi H1", text)
-        self.assertIn("menang 1 (50%), kalah 1", text)
+        self.assertIn("H1 version", text)
+        self.assertIn("won 1 (50%), lost 1", text)
         # H1 pips today: long +15.0 price = +150, short -10.0 = -100.
-        self.assertIn("+50 pips hari ini", text)
+        self.assertIn("+50 pips today", text)
         # H1 balance: 10 -> 12.92 -> 10.23. M15: 10 -> 7.92.
         # M30 has no trades and stays at 10.
-        self.assertIn("Versi M15", text)
-        self.assertIn("$7,92", text)
-        self.assertIn("Versi M30", text)
-        self.assertIn("$10,00", text)
+        self.assertIn("M15 version", text)
+        self.assertIn("$7.92", text)
+        self.assertIn("M30 version", text)
+        self.assertIn("$10.00", text)
         # AI versions keep separate balances: M15-AI 10 -> 12.92,
         # M30-AI has no trades and stays at 10.
-        self.assertIn("Versi M15-AI", text)
-        self.assertIn("$12,92", text)
-        self.assertIn("Versi M30-AI", text)
-        self.assertIn("1 trade belum bisa dinilai", text)
+        self.assertIn("M15-AI version", text)
+        self.assertIn("$12.92", text)
+        self.assertIn("M30-AI version", text)
+        self.assertIn("1 trades cannot be judged yet", text)
 
 
 if __name__ == "__main__":

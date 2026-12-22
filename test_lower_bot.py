@@ -58,9 +58,9 @@ class LowerBotTest(unittest.TestCase):
                   "direction": "LONG", "entry_reference": 100.0,
                   "stop_loss": 90.0, "take_profit": 115.0}
         text = format_message(record)
-        self.assertIn("versi M15, eksperimental", text)
-        self.assertIn("menang 41,7% dari 5253 trade", text)
-        self.assertIn("-0,060R", text)
+        self.assertIn("M15 version, experimental", text)
+        self.assertIn("won 41.7% of 5253 backtest trades", text)
+        self.assertIn("-0.060R", text)
 
     def test_ai_record_and_message(self):
         raw = {"candidate": "m15_donchian", "timeframe": "15m",
@@ -74,10 +74,10 @@ class LowerBotTest(unittest.TestCase):
         self.assertEqual(record["model_probability"], 0.623)
         self.assertEqual(record["entry_reference"], 100.0)
         text = format_message(record)
-        self.assertIn("versi M15-AI, eksperimental", text)
+        self.assertIn("M15-AI version, experimental", text)
         self.assertIn("62%", text)
-        self.assertIn("tidak tahu apakah take profit akan kena", text)
-        self.assertIn("angka historis lama tidak berlaku", text)
+        self.assertIn("does not know whether take profit will be hit", text)
+        self.assertIn("older historical numbers do not apply", text)
 
 
 if __name__ == "__main__":

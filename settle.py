@@ -284,9 +284,9 @@ def _counts(outcomes: list[dict]) -> str:
     draws = len(outcomes) - wins - losses
     total_r = sum(o["r"] for o in outcomes)
     rate = f" ({wins / len(outcomes):.0%})" if outcomes else ""
-    draw_text = f", seri {draws}" if draws else ""
-    return (f"{len(outcomes)} trade, menang {wins}{rate}, "
-            f"kalah {losses}{draw_text}, total {total_r:+.2f}R")
+    draw_text = f", drew {draws}" if draws else ""
+    return (f"{len(outcomes)} trades, won {wins}{rate}, "
+            f"lost {losses}{draw_text}, total {total_r:+.2f}R")
 
 
 def _by_candidate(outcomes: list[dict]) -> list[str]:
@@ -298,7 +298,7 @@ def _by_candidate(outcomes: list[dict]) -> list[str]:
 
 
 def summarize(outcomes: list[dict], day: str, pending: int = 0) -> str:
-    lines = [f"Statistik paper XAU/USD, market close {day}"]
+    lines = [f"XAU/USD paper statistics, market close {day}"]
     for version in VERSIONS:
         mine = [o for o in outcomes
                 if version_of(o["candidate"]) == version]
@@ -313,35 +313,36 @@ def summarize(outcomes: list[dict], day: str, pending: int = 0) -> str:
         if lots:
             low, high = format_lot(min(lots)), format_lot(max(lots))
             shown = low if low == high else f"{low}-{high}"
-            lot_text = f" Lot hari ini: {shown} lot."
+            lot_text = f" Lot today: {shown} lot."
         pnl_today = _today_pnl(mine, day)
         pnl_sign = "+" if pnl_today >= 0 else "-"
-        dead_text = (" Status: habis, versi ini berhenti dan tidak "
-                     "mengambil setup baru." if equity <= 0 else "")
+        dead_text = (" Status: exhausted; this version has "
+                     "stopped and takes no new setups."
+                     if equity <= 0 else "")
         lines.append(
-            f"Versi {version}: hari ini {_counts(today)}, "
-            f"{today_pips:+.0f} pips hari ini, hasil hari ini "
+            f"{version} version: today {_counts(today)}, "
+            f"{today_pips:+.0f} pips today, result today "
             f"{pnl_sign}{_money(abs(pnl_today))}.{lot_text} "
-            f"Portofolio saya "
-            f"{_money(start_of_day)} menjadi {_money(equity)} "
+            f"Portfolio "
+            f"{_money(start_of_day)} to {_money(equity)} "
             f"({sign}{_money(abs(change))}).{dead_text} "
-            f"Total sejak mulai: {_counts(mine)}.")
+            f"Total since start: {_counts(mine)}.")
         lines += _by_candidate(today)
     if pending:
-        lines.append(f"{pending} trade belum bisa dinilai karena data "
-                     "harga sesudahnya belum lengkap.")
+        lines.append(f"{pending} trades cannot be judged yet "
+                     "because later price data is incomplete.")
     lines.append(
-        f"Tiap versi portofolio simulasi sendiri, mulai "
-        f"{_money(START_EQUITY)} menuju target "
-        f"{_money(TARGET_EQUITY)}, dengan aturan broker realistis: "
-        "lot minimum 0,01 dan kelipatan 0,01, target risiko 20% "
-        "saldo tetapi lot minimum membuat risiko nyata bisa jauh "
-        "di atas itu, posisi ditutup paksa bila floating loss "
-        "menghabiskan saldo (stop out). Biaya spread 0,20 plus "
-        "slippage 0,05 per sisi sudah dikurangi. 1R artinya untung "
-        "atau rugi sebesar jarak entry ke stop loss, dan 1 pip "
-        "artinya harga emas bergerak 0,10 dolar. Ini paper trade, "
-        "bukan uang sungguhan.")
+        f"Each version has its own simulated portfolio, "
+        f"starting at {_money(START_EQUITY)} toward a "
+        f"{_money(TARGET_EQUITY)} target, under realistic broker "
+        "rules: 0.01 minimum lot in 0.01 steps, 20% target risk "
+        "per setup but the minimum lot can push real risk far "
+        "above that, and positions are force-closed when the "
+        "floating loss wipes out the balance (stop-out). Costs "
+        "of 0.20 spread plus 0.05 slippage per side are already "
+        "deducted. 1R means profit or loss equal to the entry "
+        "to stop loss distance, and 1 pip means gold moved "
+        "0.10 dollars. This is paper trading, not real money.")
     return "\n".join(lines)
 
 
