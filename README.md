@@ -28,7 +28,6 @@ The versions are deliberate comparisons, not seven bets on the same idea: raw te
 
 This is not a signal service and not financial advice. No version is proven to win; collecting honest forward evidence is the entire point.
 
-Code, comments, and this README are in English. The messages the bot sends its owner are in Indonesian, including two version display names, M15-AI + Berita (news) and Lawan Paus (whale fade); that is a deliberate, stated exception, not mixed language by accident.
 
 > [!IMPORTANT]
 > Paper trading only. The bot never logs in to a broker, never places an order, and its setups are evidence records, not recommendations. At a 10 USD balance the 0.01 minimum lot makes one stop loss cost 5.25 USD, over half the balance, so versions can and do die quickly. That is the realistic outcome being measured, not a bug.
@@ -37,7 +36,7 @@ Code, comments, and this README are in English. The messages the bot sends its o
 
 | Capability | Detail |
 |---|---|
-| Seven versions, one clock | H1, M30, M15, M30-AI, M15-AI, M15-AI + Berita (news filter), Lawan Paus (H1, against the COT whale) |
+| Seven versions, one clock | H1, M30, M15, M30-AI, M15-AI, M15-AI + News (news filter), Whale Fade (H1, against the COT whale) |
 | Realistic broker rules | 0.01 minimum lot, 0.01 steps, 20% target risk rounded down, stop-out at 0% equity, 0.30 price units of costs per round trip |
 | Fixed stop loss | 52.5 pips (5.25 price units) for every version; take profit 1:1.5, bollinger 1:1 |
 | Frozen judging rules | News version: no verdict before 30 event windows or 200 setups. Whale version: no verdict before 100 forward trades |
@@ -156,7 +155,7 @@ python -m pytest -q
 
 ## Limitations
 
-The candle source is an unofficial TradingView feed. If that path closes or changes, the bot stops receiving data until the fetcher is repaired or replaced; this is the project's largest longevity risk. Prices are OANDA quotes, not the owner's broker quotes, so spreads and fills differ slightly from a real Exness account.
+The candle source is an unofficial TradingView feed. If that path closes or changes, the bot stops receiving data until the fetcher is repaired or replaced; this is the project's largest longevity risk. Prices are OANDA quotes, not Exness quotes, so spreads and fills differ slightly from a real Exness account.
 
 Simultaneous setups in one version each size against the balance before that trade in settlement order. A real account would share one equity pool across open positions, so combined floating loss is understated when several setups overlap.
 
@@ -170,7 +169,7 @@ Keep changes small and one logical change per commit, with tests and documentati
 
 ## License
 
-No license file yet. All rights reserved by the owner until one is added.
+No license file yet. All rights reserved until one is added.
 
 <div align="center">
 
