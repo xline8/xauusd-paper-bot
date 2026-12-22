@@ -39,7 +39,7 @@ sys.path.insert(0, str(ROOT))
 
 from bot import daily_atr_unit, fetch  # noqa: E402
 from news_filter import load_calendar, news_record  # noqa: E402
-from messages import lot_line  # noqa: E402
+from messages import render_lower_message  # noqa: E402
 from sizing import (current_balance, fixed_levels, is_dead,  # noqa: E402
                     version_of)
 from scripts.round2_common import TEXTBOOK  # noqa: E402
@@ -49,11 +49,11 @@ from src.features.matrix import feature_matrix  # noqa: E402
 SERVER_TZ = ZoneInfo("Europe/Bucharest")
 FAMILIES = ("donchian", "bollinger", "macd")
 TIMEFRAMES = {
-    "15m": {"seconds": 900, "fetch_tf": "15", "label": "M15"},
-    "30m": {"seconds": 1800, "fetch_tf": "30", "label": "M30"},
-    "15m_ai": {"label": "M15-AI"},
-    "15m_news": {"label": "M15-AI + News"},
-    "30m_ai": {"label": "M30-AI"},
+    "15m": {"seconds": 900, "fetch_tf": "15"},
+    "30m": {"seconds": 1800, "fetch_tf": "30"},
+    "15m_ai": {},
+    "15m_news": {},
+    "30m_ai": {},
 }
 # Same fixed thresholds as the H1 meta candidates, chosen in advance.
 AI_THRESHOLDS = {"donchian": 0.50, "bollinger": 0.55, "macd": 0.50}
@@ -74,9 +74,6 @@ RECORD = {
     "m30_macd": {"win_rate_pct": 41.4, "expectancy_r": -0.080,
                  "n_trades": 3238},
 }
-FIXED_SL_NOTE = ("Fixed 52.5 pip stop loss; this candidate has "
-                 "no backtest at this distance yet, so older "
-                 "historical numbers do not apply")
 
 
 def m30_due(minute: int) -> bool:
@@ -196,73 +193,14 @@ def check_timeframe(timeframe: str, candles: list[dict],
     return found, int(last["time"])
 
 
-def _num(value: float, digits: int) -> str:
-    return f"{value:.{digits}f}"
-
-
 def format_message(record: dict,
                    balance: float | None = None) -> str:
     if balance is None:
         balance = current_balance(version_of(record["candidate"]))
-    label = TIMEFRAMES[record["timeframe"]]["label"]
     stats = RECORD.get(record["candidate"])
     family = record["candidate"].rsplit("_", 1)[1]
     risk_reward = TEXTBOOK[family]["tp_atr"] / TEXTBOOK[family]["sl_atr"]
-    if record.get("news_filter") == "passed":
-        probability = record["model_probability"]
-        history = (
-            "This setup passed the news filter: the entry is "
-            "outside major US release windows, and this version "
-            "closes positions before the next major release.\n"
-            f"AI analysis: {probability:.0%} chance a trade like "
-            "this wins, judged from similar past setups. The AI "
-            "does not know whether take profit will be hit.\n"
-            f"{FIXED_SL_NOTE}. The news filter itself is not "
-            "proven to help; that is what is being tested.\n")
-        if record.get("next_event_name"):
-            when = datetime.fromisoformat(
-                record["next_event_time_utc"]) \
-                .astimezone(ZoneInfo("UTC"))
-            history += (
-                f"Next major release: "
-                f"{record['next_event_name']}, "
-                f"{when:%d %b %H:%M} UTC.\n")
-        if record.get("calendar_stale"):
-            history += (
-                "Note: the news calendar is near the end of "
-                "its coverage, so this filter may miss releases "
-                "that are not recorded yet.\n")
-    elif "model_probability" in record:
-        probability = record["model_probability"]
-        history = (
-            f"AI analysis: {probability:.0%} chance a trade like "
-            "this wins, judged from similar past setups. The AI "
-            "does not know whether take profit will be hit.\n"
-            f"{FIXED_SL_NOTE}\n")
-    else:
-        history = (
-            f"Fixed 52.5 pip stop loss. Historical record at "
-            f"this stop: won {_num(stats['win_rate_pct'], 1)}% "
-            f"of {stats['n_trades']} backtest trades 2014-2023, "
-            f"averaging {_num(stats['expectancy_r'], 3)}R per "
-            "trade (negative, not proven to win)\n")
-    return (
-        f"SETUP XAU/USD {record['direction']} (paper, {label} "
-        "version, experimental)\n"
-        f"Candidate: {record['candidate']}\n"
-        + history +
-        f"Entry around: {record['entry_reference']:.2f}\n"
-        f"Stop loss: {record['stop_loss']:.2f}\n"
-        f"Take profit: {record['take_profit']:.2f}\n"
-        + lot_line(balance, record["entry_reference"],
-                   record["stop_loss"],
-                   1 if record["direction"] == "LONG" else -1) + "\n"
-        f"Risk:reward 1:{_num(risk_reward, 1)}, valid until "
-        "the end of the server day\n"
-        f"The {label} version has its own portfolio, starting "
-        "at $10, under realistic broker rules with a 0.01 "
-        "minimum lot. This is forward evidence collection, not "
-        "financial advice.")
+    return render_lower_message(record, balance, stats, risk_reward)
 
 
 def main() -> int:

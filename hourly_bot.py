@@ -24,7 +24,8 @@ sys.path.insert(0, str(ROOT))
 
 from bot import daily_atr_unit, fetch  # noqa: E402
 from cot_whale import fade_allows, load_or_refresh, whale_state  # noqa: E402
-from messages import lot_line  # noqa: E402
+from messages import (render_hourly_meta,  # noqa: E402
+                      render_whale_message)
 from sizing import current_balance, fixed_levels, is_dead  # noqa: E402
 from scripts.round2_common import TEXTBOOK  # noqa: E402
 from scripts.round2_meta import PRIMARIES  # noqa: E402
@@ -32,11 +33,6 @@ from scripts.run_search import generate  # noqa: E402
 from src.features.matrix import feature_matrix, feature_set_columns  # noqa: E402
 
 SERVER_TZ = ZoneInfo("Europe/Bucharest")
-# AI and whale candidates have no backtest under the fixed 52.5
-# pip stop yet; old ATR-stop numbers are not shown as if they apply.
-FIXED_SL_NOTE = ("Fixed 52.5 pip stop loss; this candidate has "
-                 "no backtest at this distance yet, so older "
-                 "historical numbers do not apply")
 # family -> (candidate name, probability threshold as backtested)
 FAMILY_CANDIDATES = {
     "donchian": ("meta_donchian", 0.50),
@@ -96,33 +92,7 @@ def format_whale_message(record: dict,
                          balance: float | None = None) -> str:
     if balance is None:
         balance = current_balance("Whale Fade (H1)")
-    whale = ("crowded long and still adding"
-             if record["whale_direction"] == 1
-             else "crowded short and still adding")
-    net = f"{record['cot_net']:,}"
-    change = f"{record['cot_change_4w']:+,}"
-    return (
-        f"SETUP XAU/USD {record['direction']} (paper, Whale "
-        "Fade (H1) version, experimental)\n"
-        "Candidate: whale_fade_donchian\n"
-        f"The whale: large funds are {whale}, per the "
-        f"{record['cot_report_date']} positioning report "
-        f"(net {net}, {change} over 4 weeks). "
-        "This version deliberately takes the other side when "
-        "whale positioning is crowded.\n"
-        f"{FIXED_SL_NOTE}\n"
-        f"Entry around: {record['entry_reference']:.2f}\n"
-        f"Stop loss: {record['stop_loss']:.2f}\n"
-        f"Take profit: {record['take_profit']:.2f}\n"
-        + lot_line(balance, record["entry_reference"],
-                   record["stop_loss"],
-                   1 if record["direction"] == "LONG" else -1) + "\n"
-        "Risk:reward 1:1.5, valid until the end of the server "
-        "day\n"
-        "The Whale Fade (H1) version has its own portfolio, "
-        "starting at $10, under realistic broker rules with a "
-        "0.01 minimum lot. This is forward evidence collection, "
-        "not financial advice.")
+    return render_whale_message(record, balance)
 
 
 def main() -> int:
@@ -217,7 +187,6 @@ def main() -> int:
         entry = float(last["Close"])
         stop_loss, take_profit = fixed_levels(
             entry, setup.direction, family)
-        rr = "1:1" if family == "bollinger" else "1:1.5"
         record = {
             "evaluated_at": now.isoformat(),
             "candidate": candidate,
@@ -230,21 +199,10 @@ def main() -> int:
         }
         with open(ROOT / "setups.jsonl", "a") as handle:
             handle.write(json.dumps(record) + "\n")
-        print(
-            f"SETUP XAU/USD {direction} (paper)\n"
-            f"Candidate: {candidate} (signal {setup.reason})\n"
-            f"Model confidence: {prob:.0%} chance this trade "
-            "wins, per the model. "
-            f"{FIXED_SL_NOTE}\n"
-            f"Entry around: {entry:.2f}\n"
-            f"Stop loss: {stop_loss:.2f}\n"
-            f"Take profit: {take_profit:.2f}\n"
-            + lot_line(current_balance("H1"), entry, stop_loss,
-                       setup.direction) + "\n"
-            f"Risk:reward {rr}, valid until the end of the "
-            "server day\n"
-            "Note: the strategy is not proven to win; this is "
-            "forward evidence collection, not financial advice.")
+        print(render_hourly_meta(
+            candidate, setup.reason, prob, entry, stop_loss,
+            take_profit, current_balance("H1"), setup.direction,
+            family))
     for message in whale_messages:
         print(message)
     return 0

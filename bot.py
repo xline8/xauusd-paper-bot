@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from messages import lot_line
+from messages import render_daily_message
 from sizing import current_balance, fixed_levels, is_dead
 
 ROOT = Path(__file__).resolve().parent
@@ -33,11 +33,6 @@ THRESHOLDS = {
     "body_ratio_q33": 0.31521254511035907,
 }
 SL_ATR, TP_ATR = 1.0, 1.5
-# Old ATR-stop backtest numbers no longer apply under the fixed
-# 52.5 pip stop; messages say so instead of showing them.
-FIXED_SL_NOTE = ("Fixed 52.5 pip stop loss; this candidate has "
-                 "no backtest at this distance yet, so older "
-                 "historical numbers do not apply")
 
 
 def fetch(timeframe: str, range_: int) -> list[dict]:
@@ -148,54 +143,9 @@ def evaluate(hourly: list[dict], daily: list[dict],
 
 def format_message(record: dict,
                    balance: float | None = None) -> str:
-    if record["status"] == "stale_decision_candle":
-        return ("XAU/USD: the market appears closed today (last "
-                "decision candle from "
-                f"{record['decision_day_server']}), so there is no "
-                "setup today. (Paper mode; the strategy is not "
-                "proven.)")
-    if balance is None:
+    if balance is None and record["status"] != "stale_decision_candle":
         balance = current_balance("H1")
-    daily = record.get("daily_always")
-    daily_text = ""
-    if daily:
-        daily_text = (
-            f"\n\nDAILY XAU/USD SETUP {daily['direction']} (paper, "
-            "control candidate)\n"
-            "Rule: always trade against yesterday's direction\n"
-            f"{FIXED_SL_NOTE}\n"
-            f"Entry around: {daily['entry']}\n"
-            f"Stop loss: {daily['stop_loss']}\n"
-            f"Take profit: {daily['take_profit']}\n"
-            + lot_line(balance, daily["entry"], daily["stop_loss"],
-                       1 if daily["direction"] == "LONG" else -1))
-    if record["status"] != "setup":
-        return (f"XAU/USD {record.get('decision_day_server', '')}: "
-                "no setup from the selective rules today. "
-                "(Paper mode; the strategy is not proven.)"
-                + daily_text)
-    rules = ", ".join(record["rules_fired"])
-    confidence = FIXED_SL_NOTE
-    if len(record["rules_fired"]) > 1:
-        confidence += ("\nBoth rules fired together: a stronger "
-                       "signal than usual, but not measured "
-                       "separately in the backtest")
-    return (
-        f"SETUP XAU/USD {record['direction']} (paper)\n"
-        f"Rules fired: {rules}\n"
-        f"{confidence}\n"
-        f"Entry zone: {record['entry_zone'][0]}–{record['entry_zone'][1]}\n"
-        f"Stop loss: {record['stop_loss']}\n"
-        f"Take profit: {record['take_profit']}\n"
-        + lot_line(balance,
-                   sum(record["entry_zone"]) / 2,
-                   record["stop_loss"], -1) + "\n"
-        f"Risk:reward 1:{record['risk_reward']}\n"
-        f"Valid until: {record['valid_until']}\n"
-        f"Invalidation: {record['invalidation']}\n"
-        "Note: the strategy is not proven to win; this is "
-        "forward evidence collection, not financial advice."
-        + daily_text)
+    return render_daily_message(record, balance or 0.0)
 
 
 def main() -> int:
