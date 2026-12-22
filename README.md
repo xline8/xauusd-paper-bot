@@ -28,6 +28,8 @@ The versions are deliberate comparisons, not seven bets on the same idea: raw te
 
 This is not a signal service and not financial advice. No version is proven to win; collecting honest forward evidence is the entire point.
 
+Code, comments, and this README are in English. The messages the bot sends its owner are in Indonesian, including two version display names, M15-AI + Berita (news) and Lawan Paus (whale fade); that is a deliberate, stated exception, not mixed language by accident.
+
 > [!IMPORTANT]
 > Paper trading only. The bot never logs in to a broker, never places an order, and its setups are evidence records, not recommendations. At a 10 USD balance the 0.01 minimum lot makes one stop loss cost 5.25 USD, over half the balance, so versions can and do die quickly. That is the realistic outcome being measured, not a bug.
 
