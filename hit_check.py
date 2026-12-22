@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 from bot import fetch
 from settle import PIP_SIZE, normalize_trades
-from messages import money as format_money
+from messages import render_hit, render_hit_report
 from sizing import (COST_PRICE, actual_lot, current_balance,
                     stop_out_price, version_of)
 
@@ -74,10 +74,6 @@ def detect_hit(trade: dict, candles: list[dict],
     return None
 
 
-def _num(value: float, digits: int = 2) -> str:
-    return f"{value:.{digits}f}"
-
-
 def format_hit(trade: dict, kind: str, both: bool, balance: float) -> str:
     if kind == "TP":
         level = trade["take_profit"]
@@ -90,25 +86,8 @@ def format_hit(trade: dict, kind: str, both: bool, balance: float) -> str:
     pips = trade["direction"] * (level - trade["entry"]) / PIP_SIZE
     dollars = trade["direction"] * (level - trade["entry"]) \
         * lot * 100 - COST_PRICE * lot * 100
-    name = {"TP": "take profit", "SL": "stop loss",
-            "SO": "stop-out (balance wiped out, position "
-                  "force-closed)"}[kind]
-    direction = "LONG" if trade["direction"] == 1 else "SHORT"
-    sign = "+" if dollars >= 0 else "-"
-    lines = [
-        f"{version_of(trade['candidate'])} version setup hit "
-        f"{name} (paper)",
-        f"Candidate: {trade['candidate']} {direction}, "
-        f"entry {_num(trade['entry'])}, {name} {_num(level)}",
-        f"Approximate result: {pips:+.0f} pips, "
-        f"{_num(result_r)}R, "
-        f"{sign}{format_money(abs(dollars))}",
-    ]
-    if both:
-        lines.append("One candle touched both take profit and "
-                     "the adverse level; counted as the adverse "
-                     "level, matching official settlement.")
-    return "\n".join(lines)
+    return render_hit(trade, kind, both, level, result_r, pips,
+                      dollars)
 
 
 def check(setups_path: Path, state_path: Path, candles: list[dict],
@@ -135,9 +114,7 @@ def check(setups_path: Path, state_path: Path, candles: list[dict],
     if not blocks:
         return None
     save_state(state_path, notified)
-    return ("\n\n".join(blocks)
-            + "\nThe official result is in the market close "
-              "report.")
+    return render_hit_report(blocks)
 
 
 def main() -> None:

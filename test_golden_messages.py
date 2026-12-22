@@ -181,5 +181,6 @@ def test_golden_messages():
     fixture = json.loads(
         (ROOT / f"golden_{_lang()}.json").read_text())
     cases = build_cases()
+    assert cases.keys() == fixture.keys()
     for name, text in cases.items():
         assert text == fixture[name], name

@@ -25,6 +25,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from messages import render_loss_midweek, render_loss_reviews
 from settle import normalize_trades
 
 ROOT = Path(__file__).resolve().parent
@@ -33,20 +34,6 @@ PIP_SIZE = 0.10
 UPDATE_MIN_EVENTS = 20
 UPDATE_MIN_CAUSE = 10
 UPDATE_MIN_SHARE = 0.40
-
-CATEGORY_LABELS = {
-    "stop_out": "balance wiped out before the stop loss (position size)",
-    "false_stop": "stop loss hit first, target reached afterwards",
-    "near_tp_reversal": "nearly reached the target, then reversed",
-    "gave_back": "was in profit, then reversed",
-    "wrong_direction_against_day":
-        "wrong direction, against the day's move",
-    "wrong_direction": "wrong direction from the start",
-    "no_follow_through": "never reached the target by market close",
-    "news_exit": "closed before a major announcement",
-    "reversal": "price reversed after entry",
-}
-
 
 def _day_bounds(server_day: str) -> tuple[int, int]:
     start = datetime.fromisoformat(server_day + "T00:00") \
@@ -141,72 +128,6 @@ def review_loss(outcome: dict, trade: dict | None,
     }
 
 
-def _money(value: float) -> str:
-    sign = "-" if value < 0 else ""
-    return f"{sign}${abs(value):.2f}"
-
-
-def _explain(review: dict) -> str:
-    mfe = review["mfe_pips"]
-    minutes = review["minutes_to_exit"]
-    when = (f"about {minutes} minutes after entry"
-            if minutes >= 15 else "soon after entry")
-    favorable = (f"moved {mfe} pips in favor" if mfe >= 5
-                 else "barely moved in favor")
-    category = review["category"]
-    if category == "stop_out":
-        adverse = abs(review["exit"] - review["entry"]) / PIP_SIZE
-        return (f"the balance ran out before the stop loss was "
-                f"reached. An adverse move of {adverse:.0f} pips "
-                "was enough to wipe it out, because the 0.01 "
-                "minimum lot is too large for this version's "
-                "balance. That is a position-size lesson, not "
-                "proof the signal pointed the wrong way.")
-    if category == "false_stop":
-        return (f"the stop loss was hit first, then price "
-                f"reached the target later the same day. The "
-                f"direction was right in the end; the stop was "
-                f"too close or the entry too early. Before the "
-                f"stop, price {favorable}.")
-    if category == "near_tp_reversal":
-        return (f"price nearly reached the target, moving "
-                f"{mfe} pips of the {review['target_pips']} pip "
-                "target, then reversed into the stop loss. The "
-                "target may have been too far for that day's "
-                "move.")
-    if category == "gave_back":
-        return (f"price {favorable}, then reversed into the "
-                "stop loss. The first move did not continue.")
-    if category == "wrong_direction_against_day":
-        day = review["day_move_pips"]
-        moved = "rose" if day > 0 else "fell"
-        return (f"the direction was wrong and fought the day's "
-                f"move. Price only {favorable}, then moved "
-                f"against the position into the stop loss "
-                f"{when}. Gold {moved} {abs(day)} pips that day, "
-                f"so this {review['direction']} fought the "
-                "day's current. Price never reached the target "
-                "after the stop, so this was not just a stop "
-                "that was too tight.")
-    if category == "wrong_direction":
-        return (f"the direction was wrong from the start. "
-                f"Price only {favorable}, then moved against "
-                f"the position into the stop loss {when}, and "
-                "never reached the target afterwards. Price "
-                "did not follow the signal.")
-    if category == "no_follow_through":
-        return (f"price never reached the target and the trade "
-                f"closed at a loss at market close. Price "
-                f"{favorable}, but the move was not large "
-                "enough before the day ended.")
-    if category == "news_exit":
-        return (f"the news version closed the position before "
-                f"a major announcement while it was losing. "
-                f"Price {favorable}.")
-    return (f"price reversed after entry. Price {favorable} "
-            f"before the stop loss {when}.")
-
-
 def _event_key(review: dict) -> tuple:
     # Several versions often take the same entry in the same
     # quarter hour. That is one market move, not several proofs.
@@ -215,39 +136,6 @@ def _event_key(review: dict) -> tuple:
 
 
 def format_reviews(week: list[dict], history: list[dict]) -> str:
-    lines = ["Weekly review of losing trades (paper):"]
-    if not week:
-        lines.append("No losing trades this week, so there is "
-                     "nothing to review.")
-    groups: dict[tuple, list[dict]] = {}
-    for review in week:
-        key = (review["server_day"], review["direction"],
-               round(review["entry"], 2),
-               review["exit_reason"], round(review["exit"], 2),
-               review["category"])
-        groups.setdefault(key, []).append(review)
-    for group in groups.values():
-        first = group[0]
-        names = ", ".join(
-            f"version {r['version']} {r['candidate']}"
-            for r in group)
-        total = sum(r["pnl_usd"] or 0 for r in group)
-        day = date.fromisoformat(first["server_day"])
-        day_name = ["Monday", "Tuesday", "Wednesday",
-                    "Thursday", "Friday", "Saturday",
-                    "Sunday"][day.weekday()]
-        lines.append(
-            f"- {day_name} {day:%d-%m}: {names}: "
-            f"{first['direction']} entry "
-            f"{first['entry']:.2f}, lost {_money(total)}. "
-            f"Cause: {_explain(first)}")
-        if len(group) > 1:
-            lines.append(
-                f"  Note: these {len(group)} trades share an "
-                "entry and direction, so they are one market "
-                "move and count as 1 event, "
-                f"not {len(group)}.")
-
     events = {_event_key(r) for r in history}
     causes = Counter()
     seen = set()
@@ -256,35 +144,14 @@ def format_reviews(week: list[dict], history: list[dict]) -> str:
         if marker not in seen:
             seen.add(marker)
             causes[review["category"]] += 1
-    if events:
-        top, top_count = causes.most_common(1)[0]
-        share = top_count / len(events)
-        lines.append(
-            f"Recurring pattern so far: of {len(events)} unique "
-            f"losing events since this review started, the most "
-            f"common cause is {CATEGORY_LABELS[top]}, "
-            f"{top_count} times ({share:.0%}).")
-        if (len(events) >= UPDATE_MIN_EVENTS
-                and top_count >= UPDATE_MIN_CAUSE
-                and share >= UPDATE_MIN_SHARE):
-            lines.append(
-                "That cause has reached the evidence threshold. "
-                "Next step: build a separate improved paper "
-                "version, keep the old version running as the "
-                "comparison, and ask the owner before the "
-                "improved version starts.")
-    lines.append(
-        "Update rule: a strategy is not changed this week "
-        "just because it lost this week, since flipping "
-        "direction to follow last week usually chases a move "
-        "that already happened. Every loss is recorded and "
-        "its cause counted. When one cause repeats in at "
-        "least 10 unique events, at least 40% of all unique "
-        "losing events, with at least 20 unique losing events "
-        "in total, that cause earns a separate improved paper "
-        "version while the old version keeps running as the "
-        "comparison.")
-    return "\n".join(lines)
+    top, top_count = (causes.most_common(1)[0] if events
+                      else (None, 0))
+    threshold_met = bool(
+        events and len(events) >= UPDATE_MIN_EVENTS
+        and top_count >= UPDATE_MIN_CAUSE
+        and top_count / len(events) >= UPDATE_MIN_SHARE)
+    return render_loss_reviews(week, len(events), top, top_count,
+                               threshold_met)
 
 
 def week_window(close_day: date) -> tuple[str, str]:
@@ -324,8 +191,7 @@ def main() -> int:
     known = {r["key"] for r in history}
     missing = [o for o in losses if o["key"] not in known]
     if close_day.weekday() < 4 and not missing:
-        print("The next weekly loss review is at the end of "
-              "the market week, in the Saturday report.")
+        print(render_loss_midweek())
         return 0
     if missing:
         from bot import fetch

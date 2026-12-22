@@ -8,7 +8,7 @@ so a scheduled run cannot send the wrong language by accident.
 from __future__ import annotations
 
 import math
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import strings_en
@@ -193,3 +193,126 @@ def render_lower_message(record: dict, balance: float,
                           record["stop_loss"],
                           _direction_int(record["direction"])),
         risk_reward=num(risk_reward, 1))
+
+
+def render_counts(n: int, wins: int, losses: int, draws: int,
+                  total_r: float) -> str:
+    rate = f" ({wins / n:.0%})" if n else ""
+    draw_text = text("counts_draw", draws=draws) if draws else ""
+    return text("counts", n=n, wins=wins, rate=rate, losses=losses,
+                draw_text=draw_text, total_r=f"{total_r:+.2f}")
+
+
+def render_settle_summary(day: str, rows: list[dict], pending: int,
+                          start_equity: float,
+                          target_equity: float) -> str:
+    lines = [text("settle_title", day=day)]
+    for row in rows:
+        lot_text = ""
+        if row["lots"]:
+            low, high = lot(min(row["lots"])), lot(max(row["lots"]))
+            shown = low if low == high else f"{low}-{high}"
+            lot_text = text("settle_lot_today", shown=shown)
+        change = row["equity"] - row["start_of_day"]
+        lines.append(text(
+            "settle_version", label=version_label(row["version"]),
+            counts_today=row["counts_today"],
+            pips=f"{row['pips']:+.0f}",
+            sign="+" if row["pnl_today"] >= 0 else "-",
+            pnl=money(abs(row["pnl_today"])), lot_text=lot_text,
+            start=money(row["start_of_day"]),
+            equity=money(row["equity"]),
+            change_sign="+" if change >= 0 else "-",
+            change=money(abs(change)),
+            dead_text=text("settle_dead") if row["equity"] <= 0
+            else "",
+            counts_total=row["counts_total"]))
+        lines += row["by_candidate"]
+    if pending:
+        lines.append(text("settle_pending", pending=pending))
+    lines.append(text("settle_footer", start=money(start_equity),
+                      target=money(target_equity)))
+    return "\n".join(lines)
+
+
+def render_hit(trade: dict, kind: str, both: bool, level: float,
+               result_r: float, pips: float,
+               dollars: float) -> str:
+    name = S.HIT_NAMES[kind]
+    lines = [text(
+        "hit_message",
+        label=version_label(version_of(trade["candidate"])),
+        name=name, candidate=trade["candidate"],
+        direction="LONG" if trade["direction"] == 1 else "SHORT",
+        entry=num(trade["entry"]), level=num(level),
+        pips=f"{pips:+.0f}", result_r=num(result_r),
+        sign="+" if dollars >= 0 else "-",
+        money=money(abs(dollars)))]
+    if both:
+        lines.append(text("hit_both"))
+    return "\n".join(lines)
+
+
+def render_hit_report(blocks: list[str]) -> str:
+    return "\n\n".join(blocks) + "\n" + text("hit_footer")
+
+
+def _explain(review: dict) -> str:
+    mfe = review["mfe_pips"]
+    minutes = review["minutes_to_exit"]
+    when = (text("explain_when_minutes", minutes=minutes)
+            if minutes >= 15 else text("explain_when_soon"))
+    favorable = (text("explain_favorable", mfe=mfe) if mfe >= 5
+                 else text("explain_barely"))
+    day_move = review["day_move_pips"]
+    return text(
+        f"explain_{review['category']}", mfe=mfe, when=when,
+        favorable=favorable,
+        adverse=f"{abs(review['exit'] - review['entry']) / 0.10:.0f}",
+        target_pips=review["target_pips"],
+        moved=text("explain_moved_up" if day_move > 0
+                   else "explain_moved_down"),
+        day_move=abs(day_move), direction=review["direction"])
+
+
+def render_loss_reviews(week: list[dict], events: int,
+                        top_category: str | None, top_count: int,
+                        threshold_met: bool) -> str:
+    lines = [text("loss_title")]
+    if not week:
+        lines.append(text("loss_empty"))
+    groups: dict[tuple, list[dict]] = {}
+    for review in week:
+        key = (review["server_day"], review["direction"],
+               round(review["entry"], 2), review["exit_reason"],
+               round(review["exit"], 2), review["category"])
+        groups.setdefault(key, []).append(review)
+    for group in groups.values():
+        first = group[0]
+        names = ", ".join(text(
+            "loss_names_item",
+            label=version_label(r["version"]),
+            candidate=r["candidate"]) for r in group)
+        total = sum(r["pnl_usd"] or 0 for r in group)
+        day = date.fromisoformat(first["server_day"])
+        lines.append(text(
+            "loss_group", day_name=S.DAY_NAMES[day.weekday()],
+            date=f"{day:%d-%m}", names=names,
+            direction=first["direction"],
+            entry=f"{first['entry']:.2f}",
+            money=signed_money(total), explain=_explain(first)))
+        if len(group) > 1:
+            lines.append(text("loss_group_note", n=len(group)))
+    if events and top_category is not None:
+        lines.append(text(
+            "loss_pattern", events=events,
+            label=S.CATEGORY_LABELS[top_category], count=top_count,
+            share=f"{top_count / events:.0%}"))
+        if threshold_met:
+            lines.append(text("loss_threshold"))
+    lines.append(text("loss_update_rule"))
+    return "\n".join(lines)
+
+
+def render_loss_midweek() -> str:
+    return text("loss_midweek")

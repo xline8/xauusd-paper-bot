@@ -21,8 +21,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from bot import fetch
-from messages import lot as format_lot
-from messages import money as format_money
+from messages import render_counts, render_settle_summary
 from sizing import (COST_PRICE, RISK_FRACTION, START_EQUITY,
                     VERSIONS, actual_lot, load_deposits,
                     stop_out_price, version_of)
@@ -237,7 +236,6 @@ def portfolio(outcomes: list[dict],
     return equity, start_of_day
 
 
-_money = format_money
 
 
 def _today_lots(mine: list[dict], day: str) -> list[float]:
@@ -283,12 +281,9 @@ def _counts(outcomes: list[dict]) -> str:
 
     wins = sum(1 for o in outcomes if won(o))
     losses = sum(1 for o in outcomes if lost(o))
-    draws = len(outcomes) - wins - losses
-    total_r = sum(o["r"] for o in outcomes)
-    rate = f" ({wins / len(outcomes):.0%})" if outcomes else ""
-    draw_text = f", drew {draws}" if draws else ""
-    return (f"{len(outcomes)} trades, won {wins}{rate}, "
-            f"lost {losses}{draw_text}, total {total_r:+.2f}R")
+    return render_counts(len(outcomes), wins, losses,
+                         len(outcomes) - wins - losses,
+                         sum(o["r"] for o in outcomes))
 
 
 def _by_candidate(outcomes: list[dict]) -> list[str]:
@@ -300,52 +295,26 @@ def _by_candidate(outcomes: list[dict]) -> list[str]:
 
 
 def summarize(outcomes: list[dict], day: str, pending: int = 0) -> str:
-    lines = [f"XAU/USD paper statistics, market close {day}"]
+    rows = []
     for version in VERSIONS:
         mine = [o for o in outcomes
                 if version_of(o["candidate"]) == version]
         today = [o for o in mine if o["server_day"] == day]
         equity, start_of_day = portfolio(mine, before_day=day,
                                          version=version)
-        change = equity - start_of_day
-        sign = "+" if change >= 0 else "-"
-        today_pips = sum(pips(o) for o in today)
-        lots = _today_lots(mine, day)
-        lot_text = ""
-        if lots:
-            low, high = format_lot(min(lots)), format_lot(max(lots))
-            shown = low if low == high else f"{low}-{high}"
-            lot_text = f" Lot today: {shown} lot."
-        pnl_today = _today_pnl(mine, day)
-        pnl_sign = "+" if pnl_today >= 0 else "-"
-        dead_text = (" Status: exhausted; this version has "
-                     "stopped and takes no new setups."
-                     if equity <= 0 else "")
-        lines.append(
-            f"{version} version: today {_counts(today)}, "
-            f"{today_pips:+.0f} pips today, result today "
-            f"{pnl_sign}{_money(abs(pnl_today))}.{lot_text} "
-            f"Portfolio "
-            f"{_money(start_of_day)} to {_money(equity)} "
-            f"({sign}{_money(abs(change))}).{dead_text} "
-            f"Total since start: {_counts(mine)}.")
-        lines += _by_candidate(today)
-    if pending:
-        lines.append(f"{pending} trades cannot be judged yet "
-                     "because later price data is incomplete.")
-    lines.append(
-        f"Each version has its own simulated portfolio, "
-        f"starting at {_money(START_EQUITY)} toward a "
-        f"{_money(TARGET_EQUITY)} target, under realistic broker "
-        "rules: 0.01 minimum lot in 0.01 steps, 20% target risk "
-        "per setup but the minimum lot can push real risk far "
-        "above that, and positions are force-closed when the "
-        "floating loss wipes out the balance (stop-out). Costs "
-        "of 0.20 spread plus 0.05 slippage per side are already "
-        "deducted. 1R means profit or loss equal to the entry "
-        "to stop loss distance, and 1 pip means gold moved "
-        "0.10 dollars. This is paper trading, not real money.")
-    return "\n".join(lines)
+        rows.append({
+            "version": version,
+            "counts_today": _counts(today),
+            "counts_total": _counts(mine),
+            "pips": sum(pips(o) for o in today),
+            "pnl_today": _today_pnl(mine, day),
+            "lots": _today_lots(mine, day),
+            "start_of_day": start_of_day,
+            "equity": equity,
+            "by_candidate": _by_candidate(today),
+        })
+    return render_settle_summary(day, rows, pending, START_EQUITY,
+                                 TARGET_EQUITY)
 
 
 def _read_jsonl(path: Path) -> list[dict]:
