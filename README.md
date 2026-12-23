@@ -82,12 +82,16 @@ Install:
 git clone https://github.com/xline8/xauusd-paper-bot.git
 cd xauusd-paper-bot
 npm install
+pip install -r requirements.txt
 python3 patch_proxy.py
 ```
 
-A fresh clone starts from zero: recorded setups, outcomes, model files, and state files are kept out of git, so balances start at 10 USD per version and the AI versions need their meta-models trained before they can filter. The committed `events.json` calendar and `cot_cache.json` snapshot carry their own dates; refresh them before relying on the news or whale versions.
+A fresh clone starts from zero: recorded setups, outcomes, model files, and state files are kept out of git, so balances start at 10 USD per version and the AI versions are skipped until their meta-models are trained, while the raw, daily, and whale versions run as they are. The committed `events.json` calendar and `cot_cache.json` snapshot carry their own dates; refresh them before relying on the news or whale versions.
 
-First run, a single daily check:
+First run, a single daily check. It reads the 14:00 broker-server
+decision candle, so run it after that candle closes at 15:00 server
+time; earlier in the day it reports the market as closed instead of
+trading on yesterday's candle:
 
 ```bash
 python3 bot.py
@@ -118,7 +122,7 @@ python3 loss_review.py   # weekly review of why losing trades lost
 python3 collect_data.py  # append closed candles to the live dataset
 ```
 
-The hourly and lower-timeframe checks expect a Python environment with pandas, numpy, and lightgbm for the meta-models. Scheduling is external: the reference setup runs the daily check on weekday evenings, the hourly and 15-minute checks aligned to market hours, and settlement plus data collection after market close.
+Scheduling is external. Times below are broker-server time (Europe/Bucharest, daylight saving included). The reference setup runs the daily check on weekday evenings after 15:00, the hourly check a few minutes after each hour closes during market hours, the lower-timeframe check every 15 minutes aligned to candle closes, settlement and data collection after the 23:00 close, and the loss review with the Saturday settlement at the end of the market week.
 
 </details>
 
@@ -132,6 +136,7 @@ xauusd-paper-bot/
 ├── hit_check.py            # early TP/SL/stop-out notices, once each
 ├── settle.py               # market-close settlement and report
 ├── loss_review.py          # weekly per-loss cause review
+├── strategies.py           # strategy families and meta-model features
 ├── sizing.py               # broker lot, stop-out, balances, deposits
 ├── messages.py             # renders every user-facing message
 ├── strings_en.py           # English message catalog (data only)
@@ -146,8 +151,9 @@ xauusd-paper-bot/
 ├── fetch_history.js        # historical candle fetch helper
 ├── patch_proxy.py          # proxy patch for the Node fetcher
 ├── train_lower_models.py   # trains M15/M30 meta-models
-├── test_*.py               # test suite, 80 tests
+├── test_*.py               # test suite, 81 tests
 ├── package.json            # Node dependencies
+├── requirements.txt        # Python dependencies
 └── README.md
 ```
 
@@ -159,7 +165,7 @@ Recorded setups (`setups.jsonl`), outcomes (`outcomes.jsonl`), model files (`*.p
 python -m pytest -q
 ```
 
-80 tests passing. The suite covers broker sizing and stop-out levels, settlement order and adverse-candle rules, loss-cause classification, stale-candle guards, hit notices firing once per setup, news and whale filter windows, the lower-timeframe checks, and golden tests that pin the exact message wording in both languages.
+81 tests passing. The suite covers broker sizing and stop-out levels, settlement order and adverse-candle rules, loss-cause classification, stale-candle guards, hit notices firing once per setup, news and whale filter windows, the lower-timeframe checks, and golden tests that pin the exact message wording in both languages.
 
 ## Limitations
 

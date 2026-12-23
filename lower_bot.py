@@ -33,8 +33,6 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent
-RESEARCH = Path.home() / "workspace" / "xauusd-research"
-sys.path.insert(0, str(RESEARCH))
 sys.path.insert(0, str(ROOT))
 
 from bot import daily_atr_unit, fetch  # noqa: E402
@@ -42,9 +40,7 @@ from news_filter import load_calendar, news_record  # noqa: E402
 from messages import render_lower_message  # noqa: E402
 from sizing import (current_balance, fixed_levels, is_dead,  # noqa: E402
                     version_of)
-from scripts.round2_common import TEXTBOOK  # noqa: E402
-from scripts.run_search import generate  # noqa: E402
-from src.features.matrix import feature_matrix  # noqa: E402
+from strategies import TEXTBOOK, feature_matrix, generate  # noqa: E402
 
 SERVER_TZ = ZoneInfo("Europe/Bucharest")
 FAMILIES = ("donchian", "bollinger", "macd")
@@ -105,8 +101,15 @@ def build_bars(candles: list[dict]) -> pd.DataFrame:
 def ai_probability(timeframe: str, family: str, bars: pd.DataFrame,
                    atr_unit: pd.Series, daily: list[dict],
                    last_idx: int) -> float:
-    """Meta-model score for a setup on the latest closed candle."""
-    with open(ROOT / f"model_{timeframe}_{family}.pkl", "rb") as handle:
+    """Meta-model score, or None when no model file is present.
+
+    Model files stay out of git, so a fresh clone has none; the
+    raw versions still run and only the AI copies are skipped.
+    """
+    model_path = ROOT / f"model_{timeframe}_{family}.pkl"
+    if not model_path.exists():
+        return None
+    with open(model_path, "rb") as handle:
         bundle = pickle.load(handle)
     daily_frame = pd.DataFrame(daily).rename(columns={
         "open": "Open", "high": "High", "low": "Low",
@@ -181,7 +184,8 @@ def check_timeframe(timeframe: str, candles: list[dict],
             found.append(record)
             probability = ai_probability(
                 timeframe, family, bars, atr_unit, daily, last_idx)
-            if probability >= AI_THRESHOLDS[family]:
+            if probability is not None \
+                    and probability >= AI_THRESHOLDS[family]:
                 ai = ai_record(record, probability)
                 found.append(ai)
                 if timeframe == "15m":

@@ -1,7 +1,11 @@
+import tempfile
 import unittest
 from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+import lower_bot
 from lower_bot import ai_record, check_timeframe, format_message, m30_due
 
 SERVER = ZoneInfo("Europe/Bucharest")
@@ -52,6 +56,22 @@ class LowerBotTest(unittest.TestCase):
             "15m", candles, DAILY, ts("2026-12-21", 12, 2), state=state)
         self.assertEqual(found, [])
         self.assertIsNone(checked)
+
+    def test_missing_ai_models_keep_raw_setups(self):
+        # A fresh clone has no model files; raw versions must
+        # still record setups instead of crashing on the AI copy.
+        candles = flat_candles(ts("2026-12-21", 12))
+        candles[-1] = {**candles[-1], "open": 100.0, "high": 103.0,
+                       "low": 100.0, "close": 102.5}
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(lower_bot, "ROOT", Path(tmp)):
+                found, checked = check_timeframe(
+                    "15m", candles, DAILY, ts("2026-12-21", 12, 2),
+                    state={})
+        names = [f["candidate"] for f in found]
+        self.assertIn("m15_donchian", names)
+        self.assertFalse(any("_ai_" in n or "_news_" in n
+                             for n in names))
 
     def test_message_labels_experimental_and_negative_history(self):
         record = {"candidate": "m15_donchian", "timeframe": "15m",

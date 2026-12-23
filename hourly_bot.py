@@ -18,8 +18,6 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent
-RESEARCH = Path.home() / "workspace" / "xauusd-research"
-sys.path.insert(0, str(RESEARCH))
 sys.path.insert(0, str(ROOT))
 
 from bot import daily_atr_unit, fetch  # noqa: E402
@@ -27,10 +25,8 @@ from cot_whale import fade_allows, load_or_refresh, whale_state  # noqa: E402
 from messages import (render_hourly_meta,  # noqa: E402
                       render_whale_message)
 from sizing import current_balance, fixed_levels, is_dead  # noqa: E402
-from scripts.round2_common import TEXTBOOK  # noqa: E402
-from scripts.round2_meta import PRIMARIES  # noqa: E402
-from scripts.run_search import generate  # noqa: E402
-from src.features.matrix import feature_matrix, feature_set_columns  # noqa: E402
+from strategies import (PRIMARIES, TEXTBOOK, feature_matrix,  # noqa: E402
+                        feature_set_columns, generate)
 
 SERVER_TZ = ZoneInfo("Europe/Bucharest")
 # family -> (candidate name, probability threshold as backtested)
@@ -139,24 +135,33 @@ def main() -> int:
                 continue
             if family == "donchian":
                 donchian_setups.append(setup)
+            # Model files stay out of git; a fresh clone has none
+            # and only the whale version below can still fire.
             if family in FAMILY_CANDIDATES:
                 candidate, threshold = FAMILY_CANDIDATES[family]
-                with open(ROOT / f"model_{family}.pkl", "rb") as handle:
+                model_path = ROOT / f"model_{family}.pkl"
+                if model_path.exists():
+                    with open(model_path, "rb") as handle:
+                        bundle = pickle.load(handle)
+                    features = matrix[bundle["columns"]].iloc[[last_idx]]
+                    prob = float(bundle["model"]
+                                 .predict_proba(features)[0, 1])
+                    if prob >= threshold:
+                        setups_found.append(
+                            (candidate, setup, prob, family))
+            pooled_path = ROOT / "model_pooled.pkl"
+            if pooled_path.exists():
+                with open(pooled_path, "rb") as handle:
                     bundle = pickle.load(handle)
-                features = matrix[bundle["columns"]].iloc[[last_idx]]
+                features = matrix[cols].iloc[[last_idx]].copy()
+                for name in PRIMARIES:
+                    features[f"primary_{name}"] = \
+                        1.0 if name == family else 0.0
+                features = features[bundle["columns"]]
                 prob = float(bundle["model"]
                              .predict_proba(features)[0, 1])
-                if prob >= threshold:
-                    setups_found.append((candidate, setup, prob, family))
-            with open(ROOT / "model_pooled.pkl", "rb") as handle:
-                bundle = pickle.load(handle)
-            features = matrix[cols].iloc[[last_idx]].copy()
-            for name in PRIMARIES:
-                features[f"primary_{name}"] = 1.0 if name == family else 0.0
-            features = features[bundle["columns"]]
-            prob = float(bundle["model"].predict_proba(features)[0, 1])
-            if prob >= 0.50:
-                setups_found.append(("meta_pooled", setup, prob, family))
+                if prob >= 0.50:
+                    setups_found.append(("meta_pooled", setup, prob, family))
     if is_dead("H1"):
         setups_found = []
 
