@@ -108,13 +108,17 @@ def load_deposits(version: str,
 
 
 def current_balance(version: str,
-                    outcomes_path: Path | None = None) -> float:
+                    outcomes_path: Path | None = None,
+                    deposits_path: Path | None = None) -> float:
     """Version balance from settled outcomes, $10 if unavailable.
 
     Never raises: a setup message must go out even if the outcomes
-    file is missing or unreadable.
+    file is missing or unreadable. An explicit outcomes path reads
+    deposits beside it, so tests never see live revival deposits.
     """
     path = outcomes_path or ROOT / "outcomes.jsonl"
+    if deposits_path is None and outcomes_path is not None:
+        deposits_path = outcomes_path.parent / "deposits.jsonl"
     try:
         rows = [json.loads(line)
                 for line in path.read_text().splitlines()
@@ -132,7 +136,8 @@ def current_balance(version: str,
         [(o.get("server_day", ""), o.get("entry_time", 0), "trade", o)
          for o in mine]
         + [(d.get("server_day", ""), d.get("entry_time", 0),
-            "deposit", d) for d in load_deposits(version)],
+            "deposit", d) for d in load_deposits(
+                version, deposits_path)],
         key=lambda item: (item[0], item[1]))
     equity = START_EQUITY
     for _, _, kind, row in timeline:
