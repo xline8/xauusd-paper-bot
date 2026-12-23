@@ -77,6 +77,36 @@ class SettleTradeTest(unittest.TestCase):
                            AFTER_CLOSE)
         self.assertIsNone(out)
 
+    def test_early_close_settles_at_last_candle(self):
+        # Christmas Eve: market closes 20:45 server, so 15m candles
+        # stop at 20:30 and none follow. The Friday 04:05 WIB report
+        # (23:05 server) must already count the trade.
+        christmas_eve = {**trade(), "key": "x:2026-12-24",
+                         "entry_time": ts("2026-12-24", 15),
+                         "server_day": "2026-12-24"}
+        candles = [{"time": ts("2026-12-24", 15) + 900 * i,
+                    "open": 102, "high": 105, "low": 95, "close": 102,
+                    "volume": 1} for i in range(23)]  # 15:00..20:30
+        out = settle_trade(christmas_eve, candles,
+                           ts("2026-12-24", 23) + 300)
+        self.assertIsNotNone(out)
+        self.assertEqual(out["exit_reason"], "market_close")
+        self.assertEqual(out["exit"], 102)
+
+    def test_early_close_with_coverage_gap_stays_pending(self):
+        # Same last candle, but hours of candles are missing before
+        # it: that is incomplete data, not proof of an early close.
+        christmas_eve = {**trade(), "key": "x:2026-12-24",
+                         "entry_time": ts("2026-12-24", 15),
+                         "server_day": "2026-12-24"}
+        times = [ts("2026-12-24", 15) + 900 * i for i in range(9)]
+        times += [ts("2026-12-24", 19) + 900 * i for i in range(7)]
+        candles = [{"time": t, "open": 102, "high": 105, "low": 95,
+                    "close": 102, "volume": 1} for t in times]
+        out = settle_trade(christmas_eve, candles,
+                           ts("2026-12-24", 23) + 300)
+        self.assertIsNone(out)
+
 
 class NormalizeTest(unittest.TestCase):
     def test_daily_and_hourly_records_dedupe(self):
