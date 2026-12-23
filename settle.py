@@ -102,6 +102,25 @@ def normalize_trades(records: list[dict]) -> list[dict]:
     return trades
 
 
+def _early_close(relevant: list[dict], start: int, day_end: int) -> bool:
+    """True when candles prove the market closed early that day.
+
+    Holiday early closes (for example Christmas Eve, 20:45 server)
+    stop the 15m candles well before the normal 23:00 close. Dense
+    coverage from entry to a last candle in the final three hours,
+    followed by silence until day end, is that proof. Gaps in
+    coverage mean incomplete data instead, and the trade stays
+    pending rather than settling on a guess.
+    """
+    last = relevant[-1]["time"]
+    if not day_end - 3 * 3600 <= last < day_end - 3600:
+        return False
+    if relevant[0]["time"] > start + 900:
+        return False
+    return all(b["time"] - a["time"] <= 900
+               for a, b in zip(relevant, relevant[1:]))
+
+
 def settle_trade(trade: dict, candles: list[dict],
                  now_ts: int, events: dict | None = None,
                  balance: float = START_EQUITY,
@@ -165,7 +184,8 @@ def settle_trade(trade: dict, candles: list[dict],
     if exit_price is None:
         covers_close = relevant[-1]["time"] >= day_end - 3600
         stale = now_ts > day_end + 3 * 86400
-        if not covers_close and not stale:
+        if not covers_close and not stale \
+                and not _early_close(relevant, start, day_end):
             return None
         exit_price, exit_reason = relevant[-1]["close"], "market_close"
 
