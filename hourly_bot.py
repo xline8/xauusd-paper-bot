@@ -22,7 +22,8 @@ sys.path.insert(0, str(ROOT))
 
 from bot import daily_atr_unit, fetch  # noqa: E402
 from cot_whale import fade_allows, load_or_refresh, whale_state  # noqa: E402
-from messages import (render_hourly_meta,  # noqa: E402
+from messages import (MESSAGE_SEPARATOR,  # noqa: E402
+                      render_hourly_meta,
                       render_whale_message)
 from sizing import current_balance, fixed_levels, is_dead  # noqa: E402
 from strategies import (PRIMARIES, TEXTBOOK, feature_matrix,  # noqa: E402
@@ -187,6 +188,7 @@ def main() -> int:
         print("NO_SETUP")
         return 0
 
+    messages = []
     for candidate, setup, prob, family in setups_found:
         direction = "LONG" if setup.direction == 1 else "SHORT"
         entry = float(last["Close"])
@@ -204,12 +206,12 @@ def main() -> int:
         }
         with open(ROOT / "setups.jsonl", "a") as handle:
             handle.write(json.dumps(record) + "\n")
-        print(render_hourly_meta(
+        messages.append(render_hourly_meta(
             candidate, setup.reason, prob, entry, stop_loss,
             take_profit, current_balance("H1"), setup.direction,
             family))
-    for message in whale_messages:
-        print(message)
+    messages.extend(whale_messages)
+    print(MESSAGE_SEPARATOR.join(messages))
     return 0
 
 

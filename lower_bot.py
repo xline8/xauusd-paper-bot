@@ -37,7 +37,7 @@ sys.path.insert(0, str(ROOT))
 
 from bot import daily_atr_unit, fetch  # noqa: E402
 from news_filter import load_calendar, news_record  # noqa: E402
-from messages import render_lower_group  # noqa: E402
+from messages import render_lower_messages  # noqa: E402
 from sizing import (current_balance, fixed_levels, is_dead,  # noqa: E402
                     version_of)
 from strategies import TEXTBOOK, feature_matrix, generate  # noqa: E402
@@ -209,11 +209,11 @@ def _item(record: dict, balance: float | None = None) -> dict:
 
 def format_message(record: dict,
                    balance: float | None = None) -> str:
-    return render_lower_group([_item(record, balance)])
+    return render_lower_messages([_item(record, balance)])
 
 
 def format_messages(records: list[dict]) -> str:
-    return render_lower_group([_item(r) for r in records])
+    return render_lower_messages([_item(r) for r in records])
 
 
 def main() -> int:

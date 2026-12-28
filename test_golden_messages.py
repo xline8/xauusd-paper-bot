@@ -96,7 +96,7 @@ def build_cases() -> dict[str, str]:
              "take_profit": 3576.05 if direction == "SHORT"
              else 3589.18},
             balance=13.13 if cand.startswith("m15") else 9.91))
-    cases["lower_grouped"] = messages.render_lower_group(grouped)
+    cases["lower_grouped"] = messages.render_lower_messages(grouped)
     cases["lower_ai"] = lower_bot.format_message(
         {**lower, "candidate": "m15_ai_donchian",
          "timeframe": "15m_ai", "model_probability": 0.62},

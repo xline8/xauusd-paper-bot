@@ -64,7 +64,7 @@ This is not a signal service and not financial advice. No version is proven to w
 
 Frozen constants: start equity 10 USD, target 10,000 USD, risk fraction 0.20, minimum lot 0.01, lot step 0.01, fixed stop distance 5.25, cost 0.30 price units per round trip, meta-model thresholds 0.50 (donchian, macd) and 0.55 (bollinger).
 
-Setup messages group one check's setups by entry price and direction in a compact table with win rate, average R, and trade count per strategy, plus risk percent and stop-out warnings. The close report uses the same compact table shape per version, with capital including revival rounds.
+Each setup is its own message, separated in bot output by a `=== PESAN BARU ===` marker line that the delivery worker splits on, with strategy name and win rate in the header, a compact backtest row, risk percent, and stop-out warnings. Hit notices are likewise one per message. The close report uses the same compact table shape per version, with capital including revival rounds.
 
 Historical backtest numbers shown in setup messages come from 2014–2023 research with the same fixed stop and costs, for raw families only. AI, news, whale, and daily candidates have no fixed-stop backtest yet, and their messages say so instead of quoting numbers that do not apply.
 

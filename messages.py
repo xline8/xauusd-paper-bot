@@ -16,6 +16,7 @@ import strings_id
 from sizing import actual_lot, stop_out_price, version_of
 
 LANG = "en"
+MESSAGE_SEPARATOR = "\n=== PESAN BARU ===\n"
 S = strings_id if LANG == "id" else strings_en
 
 
@@ -97,9 +98,10 @@ def render_daily_message(record: dict, balance: float) -> str:
                               daily["stop_loss"],
                               _direction_int(daily["direction"])))
     if record["status"] != "setup":
-        return text("bot_no_setup",
-                    day=record.get("decision_day_server", "")) \
-            + daily_text
+        head = text("bot_no_setup",
+                    day=record.get("decision_day_server", ""))
+        return head + (MESSAGE_SEPARATOR + daily_text.strip()
+                       if daily_text else "")
     confidence = _fixed_sl_note()
     if len(record["rules_fired"]) > 1:
         confidence += text("bot_both_rules")
@@ -115,7 +117,9 @@ def render_daily_message(record: dict, balance: float) -> str:
                           record["stop_loss"], -1),
         risk_reward=record["risk_reward"],
         valid_until=record["valid_until"],
-        invalidation=record["invalidation"]) + daily_text
+        invalidation=record["invalidation"]) + (
+        MESSAGE_SEPARATOR + daily_text.strip()
+        if daily_text else "")
 
 
 def render_whale_message(record: dict, balance: float) -> str:
@@ -211,109 +215,88 @@ def _compact_row(item: dict) -> str:
     return f"{label:<7} {family:<10} {note}"
 
 
-def render_lower_group(items: list[dict]) -> str:
-    """One compact block per entry price, grouped by direction.
+def render_lower_messages(items: list[dict]) -> str:
+    """One setup per message, separated by MESSAGE_SEPARATOR.
 
-    Setups sharing entry, direction, TP, SL and RR share one
-    group; different levels are never merged.
+    The delivery worker splits on the separator and sends each
+    setup as its own WhatsApp message.
     """
-    by_entry: dict[float, list[dict]] = {}
+    by_entry: dict[float, set] = {}
     for item in items:
+        r = item["record"]
         by_entry.setdefault(
-            round(item["record"]["entry_reference"], 2),
-            []).append(item)
+            round(r["entry_reference"], 2), set()).add(r["direction"])
     blocks = []
-    for entry, group in by_entry.items():
-        lots = sorted({round(actual_lot(
-            i["balance"],
-            abs(entry - i["record"]["stop_loss"])), 2)
-            for i in group})
-        lot_text = " / ".join(f"{value:.2f}" for value in lots)
-        lines = [text("compact_title"),
-                 f"Entry {entry:.2f} · Lot {lot_text}",
-                 text("compact_valid"), ""]
-        by_level: dict[tuple, list[dict]] = {}
-        for item in group:
-            r = item["record"]
-            key = (r["direction"], round(r["take_profit"], 2),
-                   round(r["stop_loss"], 2),
-                   round(item["risk_reward"], 2))
-            by_level.setdefault(key, []).append(item)
-        for (direction, tp, sl, rr), members in by_level.items():
-            icon = "🟢" if direction == "LONG" else "🔴"
-            size = actual_lot(members[0]["balance"],
-                              abs(entry - sl))
-            gain = abs(tp - entry) * size * 100
-            loss = abs(entry - sl) * size * 100
-            lines += [
-                f"{icon} {direction} (RR 1:{rr:g})",
-                f"TP  {tp:.2f}  (+${gain:.2f})",
-                f"SL  {sl:.2f}  (-${loss:.2f})",
-                "",
-                f"TF      {text('compact_strategy'):<10} "
-                f"{text('compact_win')}  Avg R   "
-                f"{text('compact_trades')}",
-            ]
-            lines += [_compact_row(i) for i in members]
-            lines.append("")
-        risks = {}
-        for item in group:
-            r = item["record"]
-            label = version_label(version_of(r["candidate"]))
-            size = actual_lot(item["balance"],
-                              abs(entry - r["stop_loss"]))
-            risk = abs(entry - r["stop_loss"]) * size * 100
-            pct = risk / item["balance"] * 100                 if item["balance"] > 0 else 0
-            risks[label] = max(risks.get(label, 0), pct)
-        risk_text = ", ".join(
-            f"{label} {pct:.0f}%"
-            for label, pct in risks.items())
+    for item in items:
+        r = item["record"]
+        entry = r["entry_reference"]
+        tp, sl = r["take_profit"], r["stop_loss"]
+        label = version_label(version_of(r["candidate"]))
+        family = r["candidate"].rsplit("_", 1)[1].capitalize()
+        stats = item.get("stats")
+        if stats:
+            head = (f"{label} {family} "
+                    f"({stats['win_rate_pct']:.1f}%)")
+        else:
+            prob = f"{r.get('model_probability', 0):.0%}"
+            note = text("compact_news" if r.get("news_filter")
+                        else "compact_ai", prob=prob)
+            head = f"{label} {family} ({note})"
+        size = actual_lot(item["balance"], abs(entry - sl))
+        gain = abs(tp - entry) * size * 100
+        loss = abs(entry - sl) * size * 100
+        icon = "🟢" if r["direction"] == "LONG" else "🔴"
+        lines = [
+            text("compact_title"),
+            head,
+            f"Entry {entry:.2f} · Lot {size:.2f}",
+            text("compact_valid"),
+            f"{icon} {r['direction']} "
+            f"(RR 1:{item['risk_reward']:g})",
+            f"TP  {tp:.2f}  (+${gain:.2f})",
+            f"SL  {sl:.2f}  (-${loss:.2f})",
+            f"TF      {text('compact_strategy'):<10} "
+            f"{text('compact_win')}  Avg R   "
+            f"{text('compact_trades')}",
+            _compact_row(item),
+        ]
+        pct = loss / item["balance"] * 100 \
+            if item["balance"] > 0 else 0
         lines.append(
-            f"⚠️ {text('compact_risk')}: {risk_text} saldo"
+            f"⚠️ {text('compact_risk')}: {label} {pct:.0f}% saldo"
             if LANG == "id" else
-            f"⚠️ {text('compact_risk')}: {risk_text} of balance")
-        directions = {i["record"]["direction"] for i in group}
-        if len(directions) > 1:
+            f"⚠️ {text('compact_risk')}: {label} {pct:.0f}% "
+            "of balance")
+        if len(by_entry[round(entry, 2)]) > 1:
             lines.append(f"⚠️ {text('compact_opposite')}")
-        for item in group:
-            r = item["record"]
-            size = actual_lot(item["balance"],
-                              abs(entry - r["stop_loss"]))
-            risk = abs(entry - r["stop_loss"]) * size * 100
-            if risk >= item["balance"]:
-                wiped = stop_out_price(
-                    item["balance"], size, entry,
-                    _direction_int(r["direction"]))
-                lines.append("🚨 " + text(
-                    "compact_wiped", price=f"{wiped:.2f}",
-                    sl=f"{r['stop_loss']:.2f}"))
-                break
+        if loss >= item["balance"]:
+            wiped = stop_out_price(
+                item["balance"], size, entry,
+                _direction_int(r["direction"]))
+            lines.append("🚨 " + text(
+                "compact_wiped", price=f"{wiped:.2f}",
+                sl=f"{sl:.2f}"))
         lines.append(f"⚠️ {text('compact_fixed_sl')}")
-        if any("model_probability" in i["record"] for i in group):
+        if "model_probability" in r:
             lines.append(f"⚠️ {text('compact_ai_note')}")
-        for item in group:
-            r = item["record"]
-            if r.get("next_event_name"):
-                when = datetime.fromisoformat(
-                    r["next_event_time_utc"]).astimezone(
-                    ZoneInfo(S.EVENT_TZ))
-                lines.append("⚠️ " + text(
-                    "compact_news_event",
-                    name=r["next_event_name"],
-                    when=f"{when:%d %b %H:%M}",
-                    tz=S.EVENT_TZ_LABEL))
-            if r.get("calendar_stale"):
-                lines.append(
-                    f"⚠️ {text('compact_calendar_stale')}")
-        if all(i.get("stats") and i["stats"]["expectancy_r"] < 0
-               for i in group):
+        if r.get("next_event_name"):
+            when = datetime.fromisoformat(
+                r["next_event_time_utc"]).astimezone(
+                ZoneInfo(S.EVENT_TZ))
+            lines.append("⚠️ " + text(
+                "compact_news_event",
+                name=r["next_event_name"],
+                when=f"{when:%d %b %H:%M}",
+                tz=S.EVENT_TZ_LABEL))
+        if r.get("calendar_stale"):
+            lines.append(f"⚠️ {text('compact_calendar_stale')}")
+        if stats and stats["expectancy_r"] < 0:
             lines.append(f"⚠️ {text('compact_negative')}")
-        elif any(not i.get("stats") for i in group):
+        elif not stats:
             lines.append(f"⚠️ {text('compact_no_backtest')}")
         lines.append(f"⚠️ {text('compact_footer')}")
         blocks.append("\n".join(lines))
-    return "\n\n".join(blocks)
-
+    return MESSAGE_SEPARATOR.join(blocks)
 
 def render_counts(n: int, wins: int, losses: int, draws: int,
                   total_r: float) -> str:
@@ -406,7 +389,9 @@ def render_hit(trade: dict, kind: str, both: bool, level: float,
 
 
 def render_hit_report(blocks: list[str]) -> str:
-    return "\n\n".join(blocks) + "\n" + text("hit_footer")
+    """One hit per message, footer repeated in each."""
+    return MESSAGE_SEPARATOR.join(
+        block + "\n" + text("hit_footer") for block in blocks)
 
 
 def _explain(review: dict) -> str:
