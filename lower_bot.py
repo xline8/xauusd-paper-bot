@@ -37,7 +37,7 @@ sys.path.insert(0, str(ROOT))
 
 from bot import daily_atr_unit, fetch  # noqa: E402
 from news_filter import load_calendar, news_record  # noqa: E402
-from messages import render_lower_message  # noqa: E402
+from messages import render_lower_group  # noqa: E402
 from sizing import (current_balance, fixed_levels, is_dead,  # noqa: E402
                     version_of)
 from strategies import TEXTBOOK, feature_matrix, generate  # noqa: E402
@@ -197,14 +197,23 @@ def check_timeframe(timeframe: str, candles: list[dict],
     return found, int(last["time"])
 
 
-def format_message(record: dict,
-                   balance: float | None = None) -> str:
+def _item(record: dict, balance: float | None = None) -> dict:
     if balance is None:
         balance = current_balance(version_of(record["candidate"]))
-    stats = RECORD.get(record["candidate"])
     family = record["candidate"].rsplit("_", 1)[1]
-    risk_reward = TEXTBOOK[family]["tp_atr"] / TEXTBOOK[family]["sl_atr"]
-    return render_lower_message(record, balance, stats, risk_reward)
+    return {"record": record, "balance": balance,
+            "stats": RECORD.get(record["candidate"]),
+            "risk_reward": TEXTBOOK[family]["tp_atr"]
+            / TEXTBOOK[family]["sl_atr"]}
+
+
+def format_message(record: dict,
+                   balance: float | None = None) -> str:
+    return render_lower_group([_item(record, balance)])
+
+
+def format_messages(records: list[dict]) -> str:
+    return render_lower_group([_item(r) for r in records])
 
 
 def main() -> int:
@@ -216,7 +225,7 @@ def main() -> int:
 
     due = ["15m"] + (["30m"] if m30_due(now.minute) else [])
     daily = None
-    messages = []
+    found_records = []
     for timeframe in due:
         candles = fetch(TIMEFRAMES[timeframe]["fetch_tf"], 1000)
         if daily is None:
@@ -230,10 +239,11 @@ def main() -> int:
                 continue
             with open(ROOT / "setups.jsonl", "a") as handle:
                 handle.write(json.dumps(record) + "\n")
-            messages.append(format_message(record))
+            found_records.append(record)
     state_path.write_text(json.dumps(state))
 
-    print("\n\n".join(messages) if messages else "NO_SETUP")
+    print(format_messages(found_records)
+          if found_records else "NO_SETUP")
     return 0
 
 

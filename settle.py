@@ -322,8 +322,22 @@ def summarize(outcomes: list[dict], day: str, pending: int = 0) -> str:
         today = [o for o in mine if o["server_day"] == day]
         equity, start_of_day = portfolio(mine, before_day=day,
                                          version=version)
+        deposits = load_deposits(version)
         rows.append({
             "version": version,
+            "n_today": len(today),
+            "wins_today": sum(
+                1 for o in today if _pnl(o, START_EQUITY) > 0),
+            "n_total": len(mine),
+            "capital": START_EQUITY + sum(
+                float(d["amount_usd"]) for d in deposits),
+            "today_trades": [{
+                "version": version,
+                "direction": o["direction"],
+                "entry": o["entry"],
+                "pnl": _pnl(o, START_EQUITY),
+                "exit_reason": o.get("exit_reason", ""),
+            } for o in today],
             "counts_today": _counts(today),
             "counts_total": _counts(mine),
             "pips": sum(pips(o) for o in today),

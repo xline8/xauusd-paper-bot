@@ -77,8 +77,8 @@ class NewsFilterTest(unittest.TestCase):
         record = news_record(AI_RECORD, CALENDAR,
                              jakarta_ts("2026-12-23", 18, 0))
         text = format_message(record)
-        self.assertIn("M15-AI + News version", text)
-        self.assertIn("passed the news filter", text)
+        self.assertIn("M15-AI + News", text)
+        self.assertIn("Passed the news filter", text)
         self.assertIn("13:30 UTC", text)
 
 
@@ -122,8 +122,8 @@ class NewsSettleTest(unittest.TestCase):
                          "Whale Fade (H1)")
         self.assertEqual(version_of("m15_ai_donchian"), "M15-AI")
         text = summarize([], "2026-12-21")
-        self.assertIn("M15-AI + News version", text)
-        self.assertIn("Whale Fade (H1) version", text)
+        self.assertIn("M15-AI + News", text)
+        self.assertIn("Whale Fade (H1)", text)
 
 
 def cot_row(day, long_pos, short_pos):

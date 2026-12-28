@@ -84,6 +84,19 @@ def build_cases() -> dict[str, str]:
              "direction": "LONG", "entry_reference": 3650.0,
              "stop_loss": 3644.75, "take_profit": 3657.875}
     cases["lower_raw"] = lower_bot.format_message(lower, balance=10.0)
+    grouped = []
+    for cand, direction in (("m15_donchian", "SHORT"),
+                            ("m30_macd", "SHORT"),
+                            ("m15_bollinger", "LONG")):
+        grouped.append(lower_bot._item(
+            {"candidate": cand, "direction": direction,
+             "entry_reference": 3583.93,
+             "stop_loss": 3589.18 if direction == "SHORT"
+             else 3578.68,
+             "take_profit": 3576.05 if direction == "SHORT"
+             else 3589.18},
+            balance=13.13 if cand.startswith("m15") else 9.91))
+    cases["lower_grouped"] = messages.render_lower_group(grouped)
     cases["lower_ai"] = lower_bot.format_message(
         {**lower, "candidate": "m15_ai_donchian",
          "timeframe": "15m_ai", "model_probability": 0.62},

@@ -64,6 +64,8 @@ This is not a signal service and not financial advice. No version is proven to w
 
 Frozen constants: start equity 10 USD, target 10,000 USD, risk fraction 0.20, minimum lot 0.01, lot step 0.01, fixed stop distance 5.25, cost 0.30 price units per round trip, meta-model thresholds 0.50 (donchian, macd) and 0.55 (bollinger).
 
+Setup messages group one check's setups by entry price and direction in a compact table with win rate, average R, and trade count per strategy, plus risk percent and stop-out warnings. The close report uses the same compact table shape per version, with capital including revival rounds.
+
 Historical backtest numbers shown in setup messages come from 2014–2023 research with the same fixed stop and costs, for raw families only. AI, news, whale, and daily candidates have no fixed-stop backtest yet, and their messages say so instead of quoting numbers that do not apply.
 
 Known dead ends stay out: scalping below M15, classic indicator families without a filter, and SMC/ICT patterns defined objectively all tested negative after costs in the research phase. They are not in this bot.
@@ -151,7 +153,7 @@ xauusd-paper-bot/
 ├── fetch_history.js        # historical candle fetch helper
 ├── patch_proxy.py          # proxy patch for the Node fetcher
 ├── train_lower_models.py   # trains M15/M30 meta-models
-├── test_*.py               # test suite, 81 tests
+├── test_*.py               # test suite, 83 tests
 ├── package.json            # Node dependencies
 ├── requirements.txt        # Python dependencies
 └── README.md
@@ -165,7 +167,7 @@ Recorded setups (`setups.jsonl`), outcomes (`outcomes.jsonl`), model files (`*.p
 python -m pytest -q
 ```
 
-81 tests passing. The suite covers broker sizing and stop-out levels, settlement order and adverse-candle rules, loss-cause classification, stale-candle guards, hit notices firing once per setup, news and whale filter windows, the lower-timeframe checks, and golden tests that pin the exact message wording in both languages.
+83 tests passing. The suite covers broker sizing and stop-out levels, settlement order and adverse-candle rules, loss-cause classification, stale-candle guards, hit notices firing once per setup, news and whale filter windows, the lower-timeframe checks, and golden tests that pin the exact message wording in both languages.
 
 ## Limitations
 

@@ -75,13 +75,14 @@ class MessageHonestyTest(unittest.TestCase):
         }
         text = format_message(record, balance=10.0)
         self.assertIn("Fixed 52.5 pip stop loss", text)
-        self.assertIn("won 41.8% of 4610 backtest trades", text)
+        self.assertIn("41.8%", text)
+        self.assertIn("4610", text)
         self.assertNotIn("44.9%", text)
         ai = {**record, "candidate": "m15_ai_macd",
               "timeframe": "15m_ai", "model_probability": 0.6}
         ai_text = format_message(ai, balance=10.0)
-        self.assertIn("older historical numbers do not apply", ai_text)
-        self.assertIn("Lot: 0.01 lot", text)
+        self.assertIn("No fixed-stop backtest yet", ai_text)
+        self.assertIn("Lot 0.01", text)
 
 
 if __name__ == "__main__":
@@ -114,7 +115,7 @@ class DeadVersionTest(unittest.TestCase):
             "exit_reason": "stop_out",
         }]
         text = summarize(outcomes, "2026-12-21")
-        self.assertIn("Lot today: 0.01 lot", text)
-        self.assertIn("result today -$10.00", text)
-        self.assertIn("Status: exhausted", text)
-        self.assertIn("0.20 spread", text)
+        self.assertIn("0.01", text)
+        self.assertIn("-$10.00", text)
+        self.assertIn("💀", text)
+        self.assertIn("Spread 0.20", text)

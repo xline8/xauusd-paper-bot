@@ -195,6 +195,126 @@ def render_lower_message(record: dict, balance: float,
         risk_reward=num(risk_reward, 1))
 
 
+def _compact_row(item: dict) -> str:
+    record = item["record"]
+    label = version_label(version_of(record["candidate"]))
+    family = record["candidate"].rsplit("_", 1)[1].capitalize()
+    stats = item.get("stats")
+    if stats:
+        return (f"{label:<7} {family:<10} "
+                f"{stats['win_rate_pct']:.1f}%   "
+                f"{stats['expectancy_r']:+.3f}  "
+                f"{stats['n_trades']}")
+    prob = f"{record.get('model_probability', 0):.0%}"
+    note = text("compact_news" if record.get("news_filter")
+                else "compact_ai", prob=prob)
+    return f"{label:<7} {family:<10} {note}"
+
+
+def render_lower_group(items: list[dict]) -> str:
+    """One compact block per entry price, grouped by direction.
+
+    Setups sharing entry, direction, TP, SL and RR share one
+    group; different levels are never merged.
+    """
+    by_entry: dict[float, list[dict]] = {}
+    for item in items:
+        by_entry.setdefault(
+            round(item["record"]["entry_reference"], 2),
+            []).append(item)
+    blocks = []
+    for entry, group in by_entry.items():
+        lots = sorted({round(actual_lot(
+            i["balance"],
+            abs(entry - i["record"]["stop_loss"])), 2)
+            for i in group})
+        lot_text = " / ".join(f"{value:.2f}" for value in lots)
+        lines = [text("compact_title"),
+                 f"Entry {entry:.2f} · Lot {lot_text}",
+                 text("compact_valid"), ""]
+        by_level: dict[tuple, list[dict]] = {}
+        for item in group:
+            r = item["record"]
+            key = (r["direction"], round(r["take_profit"], 2),
+                   round(r["stop_loss"], 2),
+                   round(item["risk_reward"], 2))
+            by_level.setdefault(key, []).append(item)
+        for (direction, tp, sl, rr), members in by_level.items():
+            icon = "🟢" if direction == "LONG" else "🔴"
+            size = actual_lot(members[0]["balance"],
+                              abs(entry - sl))
+            gain = abs(tp - entry) * size * 100
+            loss = abs(entry - sl) * size * 100
+            lines += [
+                f"{icon} {direction} (RR 1:{rr:g})",
+                f"TP  {tp:.2f}  (+${gain:.2f})",
+                f"SL  {sl:.2f}  (-${loss:.2f})",
+                "",
+                f"TF      {text('compact_strategy'):<10} "
+                f"{text('compact_win')}  Avg R   "
+                f"{text('compact_trades')}",
+            ]
+            lines += [_compact_row(i) for i in members]
+            lines.append("")
+        risks = {}
+        for item in group:
+            r = item["record"]
+            label = version_label(version_of(r["candidate"]))
+            size = actual_lot(item["balance"],
+                              abs(entry - r["stop_loss"]))
+            risk = abs(entry - r["stop_loss"]) * size * 100
+            pct = risk / item["balance"] * 100                 if item["balance"] > 0 else 0
+            risks[label] = max(risks.get(label, 0), pct)
+        risk_text = ", ".join(
+            f"{label} {pct:.0f}%"
+            for label, pct in risks.items())
+        lines.append(
+            f"⚠️ {text('compact_risk')}: {risk_text} saldo"
+            if LANG == "id" else
+            f"⚠️ {text('compact_risk')}: {risk_text} of balance")
+        directions = {i["record"]["direction"] for i in group}
+        if len(directions) > 1:
+            lines.append(f"⚠️ {text('compact_opposite')}")
+        for item in group:
+            r = item["record"]
+            size = actual_lot(item["balance"],
+                              abs(entry - r["stop_loss"]))
+            risk = abs(entry - r["stop_loss"]) * size * 100
+            if risk >= item["balance"]:
+                wiped = stop_out_price(
+                    item["balance"], size, entry,
+                    _direction_int(r["direction"]))
+                lines.append("🚨 " + text(
+                    "compact_wiped", price=f"{wiped:.2f}",
+                    sl=f"{r['stop_loss']:.2f}"))
+                break
+        lines.append(f"⚠️ {text('compact_fixed_sl')}")
+        if any("model_probability" in i["record"] for i in group):
+            lines.append(f"⚠️ {text('compact_ai_note')}")
+        for item in group:
+            r = item["record"]
+            if r.get("next_event_name"):
+                when = datetime.fromisoformat(
+                    r["next_event_time_utc"]).astimezone(
+                    ZoneInfo(S.EVENT_TZ))
+                lines.append("⚠️ " + text(
+                    "compact_news_event",
+                    name=r["next_event_name"],
+                    when=f"{when:%d %b %H:%M}",
+                    tz=S.EVENT_TZ_LABEL))
+            if r.get("calendar_stale"):
+                lines.append(
+                    f"⚠️ {text('compact_calendar_stale')}")
+        if all(i.get("stats") and i["stats"]["expectancy_r"] < 0
+               for i in group):
+            lines.append(f"⚠️ {text('compact_negative')}")
+        elif any(not i.get("stats") for i in group):
+            lines.append(f"⚠️ {text('compact_no_backtest')}")
+        lines.append(f"⚠️ {text('compact_footer')}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
 def render_counts(n: int, wins: int, losses: int, draws: int,
                   total_r: float) -> str:
     rate = f" ({wins / n:.0%})" if n else ""
@@ -206,32 +326,64 @@ def render_counts(n: int, wins: int, losses: int, draws: int,
 def render_settle_summary(day: str, rows: list[dict], pending: int,
                           start_equity: float,
                           target_equity: float) -> str:
-    lines = [text("settle_title", day=day)]
+    today = [t for row in rows for t in row.get("today_trades", [])]
+    lines = [text("daily_title") + f" · {day}"]
+    if not today:
+        lines.append(text("daily_none"))
+    else:
+        wins = sum(1 for t in today if t["pnl"] > 0)
+        pnl = sum(t["pnl"] for t in today)
+        directions = {t["direction"] for t in today}
+        if wins == 0 and len(directions) == 1:
+            lines.append(text(
+                "daily_alllose",
+                direction=next(iter(directions)), n=len(today),
+                pnl=signed_money(pnl)))
+        else:
+            lines.append(text(
+                "daily_summary", n=len(today), wins=wins,
+                pnl=signed_money(pnl)))
+        lines += ["", f"{text('daily_version'):<16} "
+                  f"{text('daily_entry'):>7}  "
+                  f"{text('daily_result')}"]
+        for trade in today:
+            skull = " 💀" if trade["exit_reason"] in (
+                "stop_out", "version_dead") else ""
+            lines.append(
+                f"{version_label(trade['version']):<16} "
+                f"{trade['entry']:>7.2f}  "
+                f"{signed_money(trade['pnl'])}{skull}")
+        if any(t["exit_reason"] in ("stop_out", "version_dead")
+               for t in today):
+            lines += ["", text("daily_dead")]
+    lines += ["", f"{text('daily_version'):<16} "
+              f"{text('daily_trade'):>5} {text('daily_win'):>6}  "
+              f"{text('daily_result'):<8} {text('daily_balance'):<8} "
+              f"{text('daily_total'):>5} {text('daily_capital')} "
+              f"{text('daily_lot')} {text('daily_pips')}"]
     for row in rows:
-        lot_text = ""
+        dead = " 💀" if row["equity"] <= 0 else ""
         if row["lots"]:
             low, high = lot(min(row["lots"])), lot(max(row["lots"]))
-            shown = low if low == high else f"{low}-{high}"
-            lot_text = text("settle_lot_today", shown=shown)
-        change = row["equity"] - row["start_of_day"]
-        lines.append(text(
-            "settle_version", label=version_label(row["version"]),
-            counts_today=row["counts_today"],
-            pips=f"{row['pips']:+.0f}",
-            sign="+" if row["pnl_today"] >= 0 else "-",
-            pnl=money(abs(row["pnl_today"])), lot_text=lot_text,
-            start=money(row["start_of_day"]),
-            equity=money(row["equity"]),
-            change_sign="+" if change >= 0 else "-",
-            change=money(abs(change)),
-            dead_text=text("settle_dead") if row["equity"] <= 0
-            else "",
-            counts_total=row["counts_total"]))
-        lines += row["by_candidate"]
+            lot_text = low if low == high else f"{low}-{high}"
+        else:
+            lot_text = "-"
+        lines.append(
+            f"{version_label(row['version']):<16} "
+            f"{row['n_today']:>5} {row['wins_today']:>6}  "
+            f"{signed_money(row['pnl_today']):<8} "
+            f"{money(row['equity']) + dead:<8} "
+            f"{row['n_total']:>5} {money(row['capital'])} "
+            f"{lot_text} {row['pips']:+.0f}")
+        lines += [f"  {line}" for line in row["by_candidate"]]
     if pending:
-        lines.append(text("settle_pending", pending=pending))
-    lines.append(text("settle_footer", start=money(start_equity),
-                      target=money(target_equity)))
+        lines += ["", text("daily_pending", pending=pending)]
+    lines += ["", text(
+        "daily_totals",
+        balance=money(sum(r["equity"] for r in rows)),
+        capital=money(sum(r["capital"] for r in rows))),
+        f"⚠️ {text('daily_cost')}",
+        text("daily_footer")]
     return "\n".join(lines)
 
 
