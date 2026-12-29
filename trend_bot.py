@@ -3,8 +3,26 @@
 Three families (donchian, bollinger, macd) on M15 with a 30 pip
 stop (3 USD risk at the 0.01 minimum lot), family risk:reward
 targets, a big-trend filter (LONG only above the H1 EMA200 of
-closed hourly candles, SHORT only below it), and the news-event
-filter. Each family keeps its own 10 USD paper portfolio in its
+closed hourly candles, SHORT only below it), the news-event
+filter, and the merged filters below (rules version 2).
+
+Merged filters, frozen 2026-12-30, not backtested as a set:
+- Dollar and yield direction: last closed H1 close of TVC:DXY
+  and TVC:US10Y against their own H1 EMA200, the same yardstick
+  as the gold trend filter. LONG is blocked while both sit
+  above their EMA200 (both rising against gold), SHORT while
+  both sit below. Missing or short macro data blocks the setup.
+- Cheatsheet patterns: the 18 frozen shapes from the research
+  test (0 of 72 cells) on M15. A pattern event against the
+  setup direction on the signal candle or the one before blocks
+  it; a same-direction pattern is recorded by name. No pattern
+  is required, patterns are rare and unproven.
+- Support/resistance zones: zones, not lines. The freshest
+  fractal swing high above entry within 48 closed H1 candles
+  forms a resistance zone half an H1 ATR14 wide below the swing;
+  LONG is blocked inside that zone or within one stop distance
+  under it, unless an H1 body already closed above the swing
+  (zone broken). Mirror rule for swing lows and SHORT. Each family keeps its own 10 USD paper portfolio in its
 own record files, so the seven main versions and their reports
 are untouched.
 
@@ -18,6 +36,7 @@ earlier rounds stay recorded and counted in total capital.
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -33,6 +52,7 @@ from hit_check import adverse_level, detect_hit  # noqa: E402
 from lower_bot import build_bars  # noqa: E402
 from messages import (LANG, MESSAGE_SEPARATOR, money, num,  # noqa: E402
                       signed_money, text)
+from patterns import detect_patterns, swings
 from news_filter import (blocking_event, calendar_stale,  # noqa: E402
                          event_window, load_calendar, next_event)
 from settle import _early_close, normalize_trades  # noqa: E402
@@ -44,6 +64,9 @@ SERVER_TZ = ZoneInfo("Europe/Bucharest")
 FAMILIES = ("donchian", "bollinger", "macd")
 START_EQUITY = 10.0
 SL_DISTANCE = 3.0  # 30 pips, 3 USD at the 0.01 minimum lot
+RULES_VERSION = 2
+MACRO_SYMBOLS = {"dollar": "TVC:DXY", "yield_10y": "TVC:US10Y"}
+ZONE_MAX_AGE_H1 = 48
 # Validation 2022-2023, SL 30 pips plus H1 EMA200 trend filter,
 # costs 0.30 USD per trade. All three families lost money.
 RECORD = {
@@ -139,6 +162,104 @@ def trend_aligned(direction: int, entry: float,
     return entry > ema200 if direction == 1 else entry < ema200
 
 
+def fetch_symbol(symbol: str, timeframe: str = "60",
+                 range_: int = 300) -> list[dict]:
+    result = subprocess.run(
+        ["node", str(ROOT / "fetch_candles.js"), timeframe,
+         str(range_), symbol],
+        capture_output=True, text=True, timeout=90, cwd=ROOT)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"fetch {symbol} failed: {result.stderr.strip()}")
+    candles = json.loads(result.stdout)
+    candles.sort(key=lambda c: c["time"])
+    return candles
+
+
+def macro_state(now_ts: int,
+                fetch_fn=fetch_symbol) -> dict | None:
+    """Dollar/yield direction vs their H1 EMA200, None on failure.
+
+    +1 above the EMA200 (rising against gold), -1 below it.
+    """
+    state = {}
+    for name, symbol in MACRO_SYMBOLS.items():
+        try:
+            candles = fetch_fn(symbol)
+        except Exception:
+            return None
+        closed = [c for c in candles if c["time"] + 3600 <= now_ts]
+        ema = ema200_h1(candles, now_ts)
+        if ema is None or not closed:
+            return None
+        state[name] = 1 if float(closed[-1]["close"]) > ema else -1
+    return state
+
+
+def macro_aligned(direction: int, macro: dict | None) -> bool:
+    if macro is None:
+        return False
+    against = 1 if direction == 1 else -1
+    return not all(value == against for value in macro.values())
+
+
+def pattern_state(bars, last_idx: int) -> dict:
+    """Cheatsheet pattern events on the signal candle or before."""
+    events = detect_patterns(bars)
+    found = {"long": [], "short": []}
+    for shape, hits in events.items():
+        for idx, direction in hits:
+            if idx in (last_idx, last_idx - 1):
+                key = "long" if direction == 1 else "short"
+                if shape not in found[key]:
+                    found[key].append(shape)
+    return found
+
+
+def pattern_aligned(direction: int, patterns: dict) -> bool:
+    against = "short" if direction == 1 else "long"
+    return not patterns[against]
+
+
+def zone_block(direction: int, entry: float, hourly: list[dict],
+               now_ts: int) -> dict | None:
+    """Fresh unbroken zone in the way, or None when the path is clear."""
+    closed = [c for c in hourly if c["time"] + 3600 <= now_ts]
+    if len(closed) < 20:
+        return None
+    bars = build_bars(closed)
+    atr = float(bars["atr_14"].iloc[-1])
+    if not atr > 0:
+        return None
+    width = 0.5 * atr
+    kind = 1 if direction == 1 else -1
+    recent = closed[-ZONE_MAX_AGE_H1:]
+    offset = len(closed) - len(recent)
+    highs = [float(c["high"]) for c in closed]
+    lows = [float(c["low"]) for c in closed]
+    candidates = [(idx, price) for idx, price, swing_kind
+                  in swings(highs, lows)
+                  if swing_kind == kind and idx >= offset]
+    for idx, price in reversed(candidates):
+        if direction == 1 and price <= entry:
+            continue
+        if direction == -1 and price >= entry:
+            continue
+        broken = any(
+            float(c["close"]) > price if direction == 1
+            else float(c["close"]) < price
+            for c in closed[idx + 1:])
+        if broken:
+            return None
+        distance = abs(price - entry)
+        if distance <= width + SL_DISTANCE:
+            return {"swing": round(price, 3),
+                    "zone_width": round(width, 3),
+                    "age_h1": len(closed) - 1 - idx}
+        return None
+    return None
+
+
 def _open_families(root: Path, candles: list[dict],
                    today: str) -> set[str]:
     """Families with a setup today that has not exited yet."""
@@ -159,6 +280,7 @@ def _open_families(root: Path, candles: list[dict],
 def find_setups(candles: list[dict], hourly: list[dict],
                 daily: list[dict], now_ts: int, state: dict,
                 calendar: dict, root: Path = ROOT,
+                macro: dict | None = None,
                 ) -> tuple[list[dict], int | None]:
     """Trend-aligned setups on the latest closed M15 candle."""
     closed = [c for c in candles if c["time"] + 900 <= now_ts]
@@ -181,6 +303,8 @@ def find_setups(candles: list[dict], hourly: list[dict],
     ema200 = ema200_h1(hourly, now_ts)
     entry = float(last["close"])
     bars = build_bars(candles)
+    patterns = pattern_state(bars, int(
+        bars.index[bars["time"] == last["time"]][-1]))
     last_idx = int(bars.index[bars["time"] == last["time"]][-1])
     atr_unit = pd.Series(daily_atr_unit(daily), index=bars.index)
     busy = _open_families(root, candles, str(today))
@@ -194,6 +318,13 @@ def find_setups(candles: list[dict], hourly: list[dict],
             if setup.decision_idx != last_idx:
                 continue
             if not trend_aligned(setup.direction, entry, ema200):
+                continue
+            if not macro_aligned(setup.direction, macro):
+                continue
+            if not pattern_aligned(setup.direction, patterns):
+                continue
+            if zone_block(setup.direction, entry, hourly,
+                          now_ts) is not None:
                 continue
             record = {
                 "candidate": f"m15_trend_{family}",
@@ -212,6 +343,10 @@ def find_setups(candles: list[dict], hourly: list[dict],
                     now_ts, timezone.utc).isoformat(),
                 "ema200_h1": round(ema200, 3),
                 "news_filter": "passed",
+                "rules_version": RULES_VERSION,
+                "macro": macro,
+                "patterns": patterns["long" if setup.direction == 1
+                                     else "short"],
             }
             upcoming = next_event(calendar, candle_end)
             if upcoming:
@@ -259,7 +394,16 @@ def format_setup(record: dict, family_balance: float) -> str:
                    "melawan arus",
                    "Big-trend filter EMA200 H1, never against "
                    "the trend"),
+        "⚠️ " + _t("Saringan dolar, imbal hasil, pola, zona "
+                   "support resistance; belum teruji historis",
+                   "Dollar, yield, pattern, and support/resistance "
+                   "zone filters; not backtested as a set"),
     ]
+    if record.get("patterns"):
+        lines.append("⚠️ " + _t(
+            "Pola searah: " + ", ".join(record["patterns"]),
+            "Same-direction pattern: "
+            + ", ".join(record["patterns"])))
     if record.get("next_event_name"):
         lines.append("⚠️ " + _t(
             "Lolos saringan berita, pengumuman berikutnya "
@@ -536,9 +680,12 @@ def check(root: Path = ROOT, now: datetime | None = None) -> str:
     candles = fetch("15", 1000)
     hourly = fetch("60", 1000)
     daily = fetch("D", 60)
+    macro = macro_state(now_ts)
+    if macro is None:
+        state["macro_error_at"] = now.isoformat()
     found, checked = find_setups(
         candles, hourly, daily, now_ts, state, load_calendar(),
-        root)
+        root, macro=macro)
     if checked is not None:
         state["checked"] = checked
     blocks = []

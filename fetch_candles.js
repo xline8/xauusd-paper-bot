@@ -1,5 +1,6 @@
-// Fetch recent XAUUSD candles from TradingView (no login needed).
-// Usage: node fetch_candles.js <timeframe> <range>
+// Fetch recent candles from TradingView (no login needed).
+// Usage: node fetch_candles.js <timeframe> <range> [symbol]
+// Symbol defaults to OANDA:XAUUSD.
 // Prints JSON array of {time, open, high, low, close, volume},
 // newest first, time in epoch seconds UTC.
 const TradingView = require('@mathieuc/tradingview');
@@ -9,7 +10,8 @@ const range = parseInt(process.argv[3] || '300', 10);
 
 const client = new TradingView.Client();
 const chart = new client.Session.Chart();
-chart.setMarket('OANDA:XAUUSD', { timeframe, range });
+chart.setMarket(process.argv[4] || 'OANDA:XAUUSD',
+  { timeframe, range });
 
 let done = false;
 chart.onUpdate(() => {

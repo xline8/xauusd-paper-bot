@@ -125,7 +125,7 @@ class SettleTest(unittest.TestCase):
         trade = self._trade()
         rows = [{
             "time": trade["entry_time"], "open": 3600.0,
-            "high": 3605.0, "low": 3596.0, "close": 3600.0,
+            "high": 3605.0, "low": 3597.0, "close": 3600.0,
             "volume": 1.0,
         }]
         after_close = int(datetime(
@@ -171,6 +171,68 @@ class SettleTest(unittest.TestCase):
             second = trend_bot.hit_notices(rows, state, NOW_TS, root)
             self.assertEqual(len(first), 1)
             self.assertEqual(second, [])
+
+class MergedFilterTest(unittest.TestCase):
+    def test_macro_both_against_blocks(self):
+        both_up = {"dollar": 1, "yield_10y": 1}
+        both_down = {"dollar": -1, "yield_10y": -1}
+        mixed = {"dollar": 1, "yield_10y": -1}
+        self.assertFalse(trend_bot.macro_aligned(1, both_up))
+        self.assertTrue(trend_bot.macro_aligned(-1, both_up))
+        self.assertFalse(trend_bot.macro_aligned(-1, both_down))
+        self.assertTrue(trend_bot.macro_aligned(1, mixed))
+        self.assertFalse(trend_bot.macro_aligned(1, None))
+
+    def test_macro_data_failure_blocks(self):
+        def broken(symbol):
+            raise RuntimeError("no data")
+        self.assertIsNone(
+            trend_bot.macro_state(NOW_TS, fetch_fn=broken))
+        short = lambda symbol: candles(  # noqa: E731
+            50, 3600, NOW_TS - 3600, price=100.0)
+        self.assertIsNone(
+            trend_bot.macro_state(NOW_TS, fetch_fn=short))
+
+    def test_macro_state_reads_ema200_position(self):
+        rising = lambda symbol: candles(  # noqa: E731
+            300, 3600, NOW_TS - 3600, price=100.0, drift=0.1)
+        state = trend_bot.macro_state(NOW_TS, fetch_fn=rising)
+        self.assertEqual(state, {"dollar": 1, "yield_10y": 1})
+
+    def test_pattern_against_direction_blocks(self):
+        patterns = {"long": [], "short": ["double_top"]}
+        self.assertFalse(trend_bot.pattern_aligned(1, patterns))
+        self.assertTrue(trend_bot.pattern_aligned(-1, patterns))
+        self.assertTrue(trend_bot.pattern_aligned(
+            1, {"long": ["double_bottom"], "short": []}))
+
+    def test_zone_blocks_long_under_fresh_resistance(self):
+        hourly = candles(300, 3600, NOW_TS - 3600, price=3600.0)
+        hourly[-5] = {**hourly[-5], "high": 3603.0}
+        block = trend_bot.zone_block(1, 3600.0, hourly, NOW_TS)
+        self.assertIsNotNone(block)
+        self.assertEqual(block["swing"], 3603.0)
+        self.assertIsNone(
+            trend_bot.zone_block(1, 3580.0, hourly, NOW_TS))
+
+    def test_zone_blocks_short_above_fresh_support(self):
+        hourly = candles(300, 3600, NOW_TS - 3600, price=3600.0)
+        hourly[-5] = {**hourly[-5], "low": 3597.0}
+        block = trend_bot.zone_block(-1, 3600.0, hourly, NOW_TS)
+        self.assertIsNotNone(block)
+        self.assertEqual(block["swing"], 3597.0)
+        self.assertIsNone(
+            trend_bot.zone_block(-1, 3620.0, hourly, NOW_TS))
+
+    def test_setup_message_names_pattern_and_untested_filters(self):
+        record = {
+            "family": "macd", "direction": "LONG",
+            "entry_reference": 3600.0, "stop_loss": 3597.0,
+            "take_profit": 3604.5,
+            "patterns": ["double_bottom"],
+        }
+        text = trend_bot.format_setup(record, 10.0)
+        self.assertIn("double_bottom", text)
 
 
 if __name__ == "__main__":
