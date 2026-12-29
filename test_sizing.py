@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from messages import lot_line
+import sizing
 from sizing import current_balance, equivalent_lot, version_of
 
 
@@ -138,6 +139,24 @@ class ReportLotTest(unittest.TestCase):
         from settle import summarize
         text = summarize([], "2026-12-21")
         self.assertNotIn("Lot today", text)
+
+    def test_auto_revive_dead_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "outcomes.jsonl").write_text(json.dumps({
+                "candidate": "m15_macd", "server_day": "2026-12-29",
+                "entry_time": 1, "pnl_usd": -10.0}) + "\n")
+            old_root = sizing.ROOT
+            sizing.ROOT = root
+            try:
+                self.assertEqual(
+                    sizing.revive_dead_versions(("M15", "M30")),
+                    ["M15"])
+                self.assertEqual(current_balance("M15"), 10.0)
+                self.assertEqual(
+                    sizing.revive_dead_versions(("M15",)), [])
+            finally:
+                sizing.ROOT = old_root
 
 
 if __name__ == "__main__":

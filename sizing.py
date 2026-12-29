@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import math
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -152,3 +153,33 @@ def current_balance(version: str,
 def is_dead(version: str,
             outcomes_path: Path | None = None) -> bool:
     return current_balance(version, outcomes_path) <= 0
+
+
+def revive_dead_versions(versions=VERSIONS) -> list[str]:
+    """Auto-revive dead versions with a fresh $10 paper round.
+
+    Owner standing instruction (2026-12-30): refill every dead
+    portfolio and keep testing. Earlier rounds stay in the
+    outcomes and deposits records, so total capital keeps
+    growing in reports and losses are never hidden.
+    """
+    revived = []
+    for version in versions:
+        if not is_dead(version):
+            continue
+        now = datetime.now(timezone.utc)
+        round_no = len(load_deposits(version)) + 2
+        record = {
+            "version": version,
+            "round": round_no,
+            "amount_usd": START_EQUITY,
+            "server_day": now.date().isoformat(),
+            "entry_time": int(now.timestamp()),
+            "reason": f"auto-revived dead version as round "
+                      f"{round_no}; earlier rounds kept",
+            "recorded_at": now.isoformat(),
+        }
+        with open(ROOT / "deposits.jsonl", "a") as handle:
+            handle.write(json.dumps(record) + "\n")
+        revived.append(version)
+    return revived

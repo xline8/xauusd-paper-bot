@@ -25,7 +25,8 @@ from cot_whale import fade_allows, load_or_refresh, whale_state  # noqa: E402
 from messages import (MESSAGE_SEPARATOR,  # noqa: E402
                       render_hourly_meta,
                       render_whale_message)
-from sizing import current_balance, fixed_levels, is_dead  # noqa: E402
+from sizing import (current_balance, fixed_levels, is_dead,  # noqa: E402
+                    revive_dead_versions)
 from strategies import (PRIMARIES, TEXTBOOK, feature_matrix,  # noqa: E402
                         feature_set_columns, generate)
 
@@ -93,6 +94,7 @@ def format_whale_message(record: dict,
 
 
 def main() -> int:
+    revive_dead_versions()
     hourly = fetch("60", 1000)
     daily = fetch("D", 60)
     bars = build_bars(hourly)

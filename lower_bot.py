@@ -39,7 +39,7 @@ from bot import daily_atr_unit, fetch  # noqa: E402
 from news_filter import load_calendar, news_record  # noqa: E402
 from messages import render_lower_messages  # noqa: E402
 from sizing import (current_balance, fixed_levels, is_dead,  # noqa: E402
-                    version_of)
+                    revive_dead_versions, version_of)
 from strategies import TEXTBOOK, feature_matrix, generate  # noqa: E402
 
 SERVER_TZ = ZoneInfo("Europe/Bucharest")
@@ -217,6 +217,7 @@ def format_messages(records: list[dict]) -> str:
 
 
 def main() -> int:
+    revive_dead_versions()
     now = datetime.now(timezone.utc)
     now_ts = int(now.timestamp())
     state_path = ROOT / "lower_state.json"

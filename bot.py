@@ -23,7 +23,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from messages import render_daily_message
-from sizing import current_balance, fixed_levels, is_dead
+from sizing import (current_balance, fixed_levels, is_dead,
+                    revive_dead_versions)
 
 ROOT = Path(__file__).resolve().parent
 SERVER_TZ = ZoneInfo("Europe/Bucharest")
@@ -149,6 +150,7 @@ def format_message(record: dict,
 
 
 def main() -> int:
+    revive_dead_versions()
     if is_dead("H1"):
         print("NO_SETUP")
         return 0
