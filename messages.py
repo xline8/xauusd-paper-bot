@@ -269,7 +269,7 @@ def render_lower_messages(items: list[dict]) -> str:
             "of balance")
         if len(by_entry[round(entry, 2)]) > 1:
             lines.append(f"⚠️ {text('compact_opposite')}")
-        if loss >= item["balance"]:
+        if size > 0 and loss >= item["balance"]:
             wiped = stop_out_price(
                 item["balance"], size, entry,
                 _direction_int(r["direction"]))

@@ -105,6 +105,26 @@ class DeadVersionTest(unittest.TestCase):
             self.assertTrue(is_dead("M15", path))
             self.assertFalse(is_dead("M30", path))
 
+    def test_float_residue_still_counts_as_dead(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        from sizing import current_balance, is_dead
+        rows = [
+            {"candidate": "m15_macd", "server_day": "2026-12-28",
+             "entry_time": 1, "r": 0.1, "pnl_usd": 0.1},
+            {"candidate": "m15_macd", "server_day": "2026-12-28",
+             "entry_time": 2, "r": 0.2, "pnl_usd": 0.2},
+            {"candidate": "m15_macd", "server_day": "2026-12-28",
+             "entry_time": 3, "r": -1.0, "pnl_usd": -10.3},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "outcomes.jsonl"
+            path.write_text("\n".join(json.dumps(r) for r in rows))
+            self.assertEqual(current_balance("M15", path), 0.0)
+            self.assertTrue(is_dead("M15", path))
+
     def test_report_shows_dead_status_and_dollar_pnl(self):
         from settle import summarize
         outcomes = [{

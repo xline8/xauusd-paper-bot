@@ -77,7 +77,7 @@ class LowerBotTest(unittest.TestCase):
         record = {"candidate": "m15_donchian", "timeframe": "15m",
                   "direction": "LONG", "entry_reference": 100.0,
                   "stop_loss": 90.0, "take_profit": 115.0}
-        text = format_message(record)
+        text = format_message(record, balance=10.0)
         self.assertIn("NEW SETUP (paper)", text)
         self.assertIn("41.7%", text)
         self.assertIn("5253", text)

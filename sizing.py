@@ -144,7 +144,9 @@ def current_balance(version: str,
         amount = (float(row["amount_usd"]) if kind == "deposit"
                   else _outcome_pnl(row, equity))
         equity = max(0.0, equity + amount)
-    return equity
+    # Money is settled in cents; float residue below half a cent
+    # is a dead version, not a balance that can open setups.
+    return equity if equity >= 0.005 else 0.0
 
 
 def is_dead(version: str,
