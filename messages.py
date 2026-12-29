@@ -83,78 +83,107 @@ def _direction_int(direction: str) -> int:
     return 1 if direction == "LONG" else -1
 
 
+def _compact_setup(head: str, row: str, label: str,
+                   direction: str, entry: float, stop_loss: float,
+                   take_profit: float, balance: float,
+                   risk_reward: float,
+                   notes: list[str]) -> str:
+    """The one setup format every version sends, one per message."""
+    size = actual_lot(balance, abs(entry - stop_loss))
+    gain = abs(take_profit - entry) * size * 100
+    loss = abs(entry - stop_loss) * size * 100
+    icon = "🟢" if direction == "LONG" else "🔴"
+    pct = loss / balance * 100 if balance > 0 else 0
+    lines = [
+        text("compact_title"),
+        head,
+        f"Entry {entry:.2f} · Lot {size:.2f}",
+        text("compact_valid"),
+        f"{icon} {direction} (RR 1:{risk_reward:g})",
+        f"TP  {take_profit:.2f}  (+${gain:.2f})",
+        f"SL  {stop_loss:.2f}  (-${loss:.2f})",
+        f"TF      {text('compact_strategy'):<10} "
+        f"{text('compact_win')}  Avg R   {text('compact_trades')}",
+        row,
+        f"⚠️ {text('compact_risk')}: {label} {pct:.0f}% "
+        + ("saldo" if LANG == "id" else "of balance"),
+    ]
+    if size > 0 and loss >= balance:
+        wiped = stop_out_price(balance, size, entry,
+                               _direction_int(direction))
+        lines.append("🚨 " + text(
+            "compact_wiped", price=f"{wiped:.2f}",
+            sl=f"{stop_loss:.2f}"))
+    lines.append(f"⚠️ {text('compact_fixed_sl')}")
+    lines += [f"⚠️ {note}" for note in notes]
+    lines.append(f"⚠️ {text('compact_unproven')}")
+    lines.append(f"⚠️ {text('compact_margin')}")
+    lines.append(f"⚠️ {text('compact_footer')}")
+    return "\n".join(lines)
+
+
 def render_daily_message(record: dict, balance: float) -> str:
     if record["status"] == "stale_decision_candle":
         return text("bot_stale", day=record["decision_day_server"])
+    blocks = []
+    if record["status"] == "setup":
+        entry = sum(record["entry_zone"]) / 2
+        notes = [text("compact_rules",
+                      rules=", ".join(record["rules_fired"]))]
+        if len(record["rules_fired"]) > 1:
+            notes.append(text("bot_both_rules").strip())
+        blocks.append(_compact_setup(
+            "H1 " + ", ".join(record["rules_fired"]),
+            f"{'H1':<7} {'Selektif' if LANG == 'id' else 'Selective':<10} "
+            f"{text('compact_unproven')}",
+            "H1", record["direction"], entry,
+            record["stop_loss"], record["take_profit"], balance,
+            record["risk_reward"], notes))
     daily = record.get("daily_always")
-    daily_text = ""
     if daily:
-        daily_text = text(
-            "daily_setup", direction=daily["direction"],
-            fixed_sl_note=_fixed_sl_note(), entry=daily["entry"],
-            stop_loss=daily["stop_loss"],
-            take_profit=daily["take_profit"],
-            lot_line=lot_line(balance, daily["entry"],
-                              daily["stop_loss"],
-                              _direction_int(daily["direction"])))
-    if record["status"] != "setup":
-        head = text("bot_no_setup",
+        blocks.append(_compact_setup(
+            "H1 " + text("compact_daily_control"),
+            f"{'H1':<7} {'Kontrol' if LANG == 'id' else 'Control':<10} "
+            f"{text('compact_unproven')}",
+            "H1", daily["direction"], daily["entry"],
+            daily["stop_loss"], daily["take_profit"], balance,
+            1.5, [text("compact_daily_control")]))
+    if not blocks:
+        return text("bot_no_setup",
                     day=record.get("decision_day_server", ""))
-        return head + (MESSAGE_SEPARATOR + daily_text.strip()
-                       if daily_text else "")
-    confidence = _fixed_sl_note()
-    if len(record["rules_fired"]) > 1:
-        confidence += text("bot_both_rules")
-    return text(
-        "bot_setup", direction=record["direction"],
-        rules=", ".join(record["rules_fired"]),
-        confidence=confidence,
-        entry_low=record["entry_zone"][0],
-        entry_high=record["entry_zone"][1],
-        stop_loss=record["stop_loss"],
-        take_profit=record["take_profit"],
-        lot_line=lot_line(balance, sum(record["entry_zone"]) / 2,
-                          record["stop_loss"], -1),
-        risk_reward=record["risk_reward"],
-        valid_until=record["valid_until"],
-        invalidation=record["invalidation"]) + (
-        MESSAGE_SEPARATOR + daily_text.strip()
-        if daily_text else "")
+    return MESSAGE_SEPARATOR.join(blocks)
 
 
 def render_whale_message(record: dict, balance: float) -> str:
     crowd = text("whale_long_crowd"
                  if record["whale_direction"] == 1
                  else "whale_short_crowd")
-    return text(
-        "whale_setup", direction=record["direction"],
-        label=version_label(version_of("whale_fade_donchian")),
-        crowd=crowd, report_date=record["cot_report_date"],
+    label = version_label(version_of("whale_fade_donchian"))
+    note = text(
+        "compact_whale_note", crowd=crowd,
+        report_date=record["cot_report_date"],
         net=grouped(record["cot_net"]),
-        change=grouped(record["cot_change_4w"], signed=True),
-        fixed_sl_note=_fixed_sl_note(),
-        entry=f"{record['entry_reference']:.2f}",
-        stop_loss=f"{record['stop_loss']:.2f}",
-        take_profit=f"{record['take_profit']:.2f}",
-        lot_line=lot_line(balance, record["entry_reference"],
-                          record["stop_loss"],
-                          _direction_int(record["direction"])))
+        change=grouped(record["cot_change_4w"], signed=True))
+    return _compact_setup(
+        f"{label} Donchian",
+        f"{'H1':<7} {'Donchian':<10} {text('compact_unproven')}",
+        label, record["direction"], record["entry_reference"],
+        record["stop_loss"], record["take_profit"], balance,
+        1.5, [note])
 
 
 def render_hourly_meta(candidate: str, reason: str, prob: float,
                        entry: float, stop_loss: float,
                        take_profit: float, balance: float,
                        direction: int, family: str) -> str:
-    return text(
-        "hourly_meta",
-        direction="LONG" if direction == 1 else "SHORT",
-        candidate=candidate, reason=reason, prob=f"{prob:.0%}",
-        fixed_sl_note=_fixed_sl_note(), entry=f"{entry:.2f}",
-        stop_loss=f"{stop_loss:.2f}",
-        take_profit=f"{take_profit:.2f}",
-        lot_line=lot_line(balance, entry, stop_loss, direction),
-        rr=text("rr_bollinger" if family == "bollinger"
-                else "rr_default"))
+    rr = 1.0 if family == "bollinger" else 1.5
+    return _compact_setup(
+        f"H1 {candidate} (AI {prob:.0%})",
+        f"{'H1':<7} {family.capitalize():<10} "
+        f"{text('compact_ai', prob=f'{prob:.0%}')}",
+        "H1", "LONG" if direction == 1 else "SHORT", entry,
+        stop_loss, take_profit, balance, rr,
+        [f"{reason}", text("compact_ai_note")])
 
 
 def render_lower_message(record: dict, balance: float,
@@ -294,6 +323,7 @@ def render_lower_messages(items: list[dict]) -> str:
             lines.append(f"⚠️ {text('compact_negative')}")
         elif not stats:
             lines.append(f"⚠️ {text('compact_no_backtest')}")
+        lines.append(f"⚠️ {text('compact_margin')}")
         lines.append(f"⚠️ {text('compact_footer')}")
         blocks.append("\n".join(lines))
     return MESSAGE_SEPARATOR.join(blocks)

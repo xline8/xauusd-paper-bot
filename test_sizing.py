@@ -83,7 +83,8 @@ class MessageLotLineTest(unittest.TestCase):
                 "stop_loss": 3630.0, "take_profit": 3680.0},
         }
         text = format_message(record, balance=10.0)
-        self.assertEqual(text.count("Lot: 0.01 lot"), 2)
+        self.assertEqual(text.count("Lot 0.01"), 2)
+        self.assertEqual(text.count("NEW SETUP (paper)"), 2)
 
     def test_lower_message_has_lot_line(self):
         from lower_bot import format_message
@@ -105,7 +106,7 @@ class MessageLotLineTest(unittest.TestCase):
             "cot_change_4w": 5499, "whale_direction": 1,
         }
         text = format_whale_message(record, balance=10.0)
-        self.assertIn("Lot: 0.01 lot", text)
+        self.assertIn("Lot 0.01", text)
 
 
 class ReportLotTest(unittest.TestCase):
