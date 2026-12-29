@@ -7,3 +7,7 @@ hourly_state.json
 lower_state.json
 hits_notified.json
 loss_reviews.jsonl
+trend_setups.jsonl
+trend_outcomes.jsonl
+trend_deposits.jsonl
+trend_state.json

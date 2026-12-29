@@ -10,8 +10,7 @@
 [![Node](https://img.shields.io/badge/Node-candle%20fetch-green?style=flat-square)](https://nodejs.org/)
 [![Data](https://img.shields.io/badge/Data-OANDA%20XAU%2FUSD%20via%20TradingView-orange?style=flat-square)](https://www.tradingview.com/)
 [![Paper only](https://img.shields.io/badge/Mode-paper%20only-red?style=flat-square)](#overview)
-[![Tests](https://img.shields.io/badge/Tests-80%20passing-brightgreen?style=flat-square)](#testing)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
+[![Tests](https://img.shields.io/badge/Tests-94%20passing-brightgreen?style=flat-square)](#testing)
 
 [Overview](#overview) · [Features](#features) · [How It Works](#how-it-works) · [Getting Started](#getting-started) · [CLI Usage](#cli-usage) · [Project Structure](#project-structure) · [Testing](#testing) · [Limitations](#limitations) · [Credits](#credits)
 
@@ -45,7 +44,8 @@ This is not a signal service and not financial advice. No version is proven to w
 | Early hit notices | One notice per setup when take profit, stop loss, or stop-out is touched; the close report stays official |
 | Loss review | At the end of each market week every losing trade of that week gets a plain-language cause from its candle path, and recurring causes accumulate across weeks |
 | Daily data collection | After each market close, closed M15/M30/H1/daily candles are appended to a live dataset, deduplicated by timestamp |
-| Round revival | A dead version can restart as a new round with fresh paper equity; earlier rounds stay recorded and counted |
+| Round revival | A dead version restarts automatically as a new round with fresh paper equity; earlier rounds stay recorded and counted |
+| Trend versions (`trend_bot.py`) | Three separate M15 families (donchian, bollinger, macd) with a 30 pip stop, an H1 EMA200 big-trend filter, and the news filter, each with its own 10 USD portfolio and record files. Validation 2022-2023 lost money for all three (-0.380, -0.487, -0.253 USD per trade); unproven evidence collectors |
 
 ## How It Works
 
@@ -55,6 +55,7 @@ This is not a signal service and not financial advice. No version is proven to w
 | Daily check (`bot.py`) | Two daily short rules plus an always-trading daily control, decided on the 14:00 broker-server candle |
 | Hourly check (`hourly_bot.py`) | H1 meta-labeled candidates (donchian, bollinger, macd, pooled) in liquid hours 08:00–18:00 server time, plus the whale version |
 | Lower timeframes (`lower_bot.py`) | M15/M30 raw primaries, the same primaries filtered by per-timeframe meta-models, and the news-filter clone |
+| Trend versions (`trend_bot.py`) | Separate M15 donchian, bollinger, and macd with a 30 pip stop, H1 EMA200 trend filter, news filter, one open setup per family, own settlement and close report |
 | News filter (`news_filter.py`) | Skips entries around CPI/NFP/PCE-class releases and FOMC decisions; closes open positions before an event window, in that version only |
 | Whale filter (`cot_whale.py`) | CFTC disaggregated COT managed-money positioning; trades only against a crowded, rising whale, never on stale reports |
 | Sizing (`sizing.py`) | Broker lot, stop-out level, fixed levels, and version balances from settled outcomes plus round deposits |
@@ -122,6 +123,8 @@ python3 hit_check.py     # early TP/SL/stop-out touch notices
 python3 settle.py        # market-close settlement and portfolio report
 python3 loss_review.py   # weekly review of why losing trades lost
 python3 collect_data.py  # append closed candles to the live dataset
+python3 trend_bot.py check   # M15 trend-filtered setup and hit check
+python3 trend_bot.py settle  # trend versions close report
 ```
 
 Scheduling is external. Times below are broker-server time (Europe/Bucharest, daylight saving included). The reference setup runs the daily check on weekday evenings after 15:00, the hourly check a few minutes after each hour closes during market hours, the lower-timeframe check every 15 minutes aligned to candle closes, settlement and data collection after the 23:00 close, and the loss review with the Saturday settlement at the end of the market week.
@@ -135,6 +138,7 @@ xauusd-paper-bot/
 ├── bot.py                  # daily check, shared candle fetching
 ├── hourly_bot.py           # H1 candidates and the whale version
 ├── lower_bot.py            # M15/M30 raw, AI, news-filter versions
+├── trend_bot.py            # separate M15 trend-filtered versions
 ├── hit_check.py            # early TP/SL/stop-out notices, once each
 ├── settle.py               # market-close settlement and report
 ├── loss_review.py          # weekly per-loss cause review
@@ -153,7 +157,7 @@ xauusd-paper-bot/
 ├── fetch_history.js        # historical candle fetch helper
 ├── patch_proxy.py          # proxy patch for the Node fetcher
 ├── train_lower_models.py   # trains M15/M30 meta-models
-├── test_*.py               # test suite, 83 tests
+├── test_*.py               # test suite, 94 tests
 ├── package.json            # Node dependencies
 ├── requirements.txt        # Python dependencies
 └── README.md
@@ -167,7 +171,7 @@ Recorded setups (`setups.jsonl`), outcomes (`outcomes.jsonl`), model files (`*.p
 python -m pytest -q
 ```
 
-83 tests passing. The suite covers broker sizing and stop-out levels, settlement order and adverse-candle rules, loss-cause classification, stale-candle guards, hit notices firing once per setup, news and whale filter windows, the lower-timeframe checks, and golden tests that pin the exact message wording in both languages.
+94 tests passing. The suite covers broker sizing and stop-out levels, settlement order and adverse-candle rules, loss-cause classification, stale-candle guards, hit notices firing once per setup, news and whale filter windows, the lower-timeframe checks, and the trend versions (trend filter, 30 pip stop, one open setup, auto-revival, settlement). The suite also includes golden tests that pin the exact message wording in both languages.
 
 ## Limitations
 
